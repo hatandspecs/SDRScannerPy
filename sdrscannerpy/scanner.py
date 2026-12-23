@@ -207,6 +207,7 @@ CHECK_ACTIONS = {
 TRUNK_SKIP_S = 300.0              # Pass over a control channel this long
 SOUND_CHECKS = ("speech", "music", "other")
 SKIP_COUNT = ("running", "always")    # temporary skips count down while the radio runs, or always
+STOP_ORDER = ("next", "strongest")    # a look with several hits: the next in the scan direction, or the strongest
 TONE_WAIT_S = 1.5                 # a channel with a tone set must show it this soon
 TONE_SKIP_S = 30.0                # and is left this long when it does not
 PROGRAM_CODE_WAIT_S = 3.0         # a digital program stop's protocol and code must show this soon
@@ -1123,6 +1124,7 @@ class Scanner:
             self.tap.command("record", {"on": x.get("recording", False)})
         self._sync_tap()
         self.skip_count = saved.get("skip_count") if saved.get("skip_count") in SKIP_COUNT else "running"
+        self.stop_order = saved.get("stop_order") if saved.get("stop_order") in STOP_ORDER else "next"
         self._idle_t = None
         # Static and steady-digital checks (experimental, audiofeat.py).
         self.static_check = experimental and bool(x.get("static_check", False))
@@ -1177,6 +1179,10 @@ class Scanner:
         self.seek = False                   # True: stop at the next signal and stay
         self.look = None                    # a seek's look into a DC-mask blind spot
         self.pos = None                     # cursor in Hz; None = start of the list
+        # Strongest first: the hits stopped on in the window ahead of the
+        # cursor, which stays where it was so the weaker ones there are
+        # still visited. Emptied when the cursor moves.
+        self.served = set()
 
     # -- lockouts ---------------------------------------------------------
     def _load_lockouts(self):
@@ -1737,7 +1743,8 @@ class Scanner:
                      discover=self.discover, radio=self.radio_id,
                      actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
                      program_run=self.program_run, decoder=self.decoder_on,
-                     sound_checks=self.sound_on, skip_count=self.skip_count)
+                     sound_checks=self.sound_on, skip_count=self.skip_count,
+                     stop_order=self.stop_order)
             x = {}
             if self.tap:
                 t = self.tap.state()
@@ -1788,7 +1795,7 @@ class Scanner:
     SAVED = ("radio", "check", "bands", "squelch", "band_squelch", "hang", "noise_squelch", "p25_skip",
              "use_skips", "hold", "page", "want", "record", "skip_min", "digital",
              "check_action", "static_check", "digital_check", "recordings_dir", "discover",
-             "program", "data_dir", "skip_count")
+             "program", "data_dir", "skip_count", "stop_order")
 
     # -- choosing the radio -------------------------------------------------
     def _radio_entry(self, rid):
@@ -1958,6 +1965,9 @@ class Scanner:
         elif name == "skip_count":
             if kw.get("mode") in SKIP_COUNT:
                 self.skip_count = kw["mode"]
+        elif name == "stop_order":
+            if kw.get("mode") in STOP_ORDER:
+                self.stop_order = kw["mode"]
         elif name == "check":
             self._set_check(kw.get("name"), kw.get("on"), kw.get("action"))
         elif name == "data_dir":
@@ -2064,6 +2074,7 @@ class Scanner:
             # < and > find the next signal and stay; << and >> keep scanning.
             self.direction = 1 if int(kw.get("dir", 1)) >= 0 else -1
             self.seek = not kw.get("cont", True)
+            self.served.clear()
             self.paused = False
             if self.locked:
                 self._release("scan")
@@ -2270,7 +2281,7 @@ class Scanner:
                     actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
                     check_actions={k: list(v) for k, v in CHECK_ACTIONS.items()},
                     decoder=self.decoder_on, sound_checks=self.sound_on,
-                    skip_count=self.skip_count,
+                    skip_count=self.skip_count, stop_order=self.stop_order,
                     ctcss=list(CTCSS_HZ),
                     classifier=self.tap is not None,
                     program=self.program, program_run=self.program_run,
@@ -2305,6 +2316,7 @@ class Scanner:
                  actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
                  program_run=self.program_run, decoder=self.decoder_on,
                  sound_checks=self.sound_on, skip_count=self.skip_count,
+                 stop_order=self.stop_order,
                  temp_skips=self.temp_skips())
         if self.experimental:
             m["signal_checks"] = self._checks_state()
@@ -2490,6 +2502,7 @@ class Scanner:
         # is that AM station's sideband, and is left to the AM channel.
         am_on = [b for b in BANDS if b["overlay"] and b["id"] in groups]
         d = self.direction
+        strongest = self.stop_order == "strongest" and not self.seek
         best = None
         for i in np.where(sa >= sq)[0]:
             f, s, md, b = int(fa[i]), float(sa[i]), ma[i], bands[i]
@@ -2504,6 +2517,8 @@ class Scanner:
                 continue                            # a stronger neighbor's spill
             if self.pos is not None and (f - self.pos) * d <= 0:
                 continue                            # behind the cursor
+            if f in self.served:
+                continue                            # stopped on already, this time past
             if b["overlay"] and b["mode"] == "AM" and not am_carrier(x, c, f):
                 continue                            # no carrier: sideband, not AM
             if md in ("LSB", "USB") and any(
@@ -2511,8 +2526,9 @@ class Scanner:
                 g = [h for h, o in OVERLAY_CHANNELS if o in am_on and abs(h - f) <= 6_000]
                 if any(am_carrier(x, c, h) for h in g):
                     continue                        # an AM station's sideband
-            # The next signal in the scan direction, not the strongest.
-            if best is None or (f - best[0]) * d < 0:
+            # The next signal in the scan direction, or with Strongest
+            # first the strongest. A seek always means the next one.
+            if best is None or ((s > best[1]) if strongest else (f - best[0]) * d < 0):
                 best = (f, s, b)
         self.last_window = c
         self.sweep_acc += self.clock - t0
@@ -2542,6 +2558,7 @@ class Scanner:
             if self.pos is not None:                # after a look, never back
                 pos = max(pos, self.pos) if d > 0 else min(pos, self.pos)
             self.pos = pos
+            self.served.clear()
             self.win_i += d
             if not 0 <= self.win_i < len(self.windows):
                 self.last_sweep_s = round(self.sweep_acc, 2)
@@ -2564,7 +2581,15 @@ class Scanner:
 
     def _lock(self, f, snr, band=None, manual=False):
         band = band or self.chan[f]
-        self.pos = f
+        # Strongest first leaves the cursor short of the weaker hits it went
+        # past, and remembers this one so the next look does not stop on it
+        # again; every other stop moves the cursor to it.
+        served = not manual and not self.seek and self.stop_order == "strongest"
+        if served:
+            self.served.add(f)
+        else:
+            self.pos = f
+            self.served.clear()
         fs, off = LOCK[band["mode"]]
         if manual:
             # A typed or stepped frequency. If it is already inside the
@@ -2586,7 +2611,7 @@ class Scanner:
                            wall=time.strftime("%H:%M:%S"), manual=manual,
                            utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                            park=manual or self.seek,
-                           demod=ChannelDemod(fs, off, band["mode"]))
+                           demod=ChannelDemod(fs, off, band["mode"]), served=served)
         nfm = band["mode"] == "NFM"
         # A program pick with its digital mode known: dsd-neo starts in that
         # mode alone. Digital only: straight to it, no check's wait. Analog
@@ -3205,7 +3230,9 @@ class Scanner:
         self._save_heard()
         self.on_log(log)
         self.locked = None
-        self.pos = L["f"]
+        if not L.get("served"):
+            self.pos = L["f"]
+            self.served.clear()
         self._seat()
 
     def _late_calls(self):
@@ -3242,6 +3269,7 @@ class Scanner:
                     self.win_i = i
                     return
         self.pos = None
+        self.served.clear()
         self.win_i = order[0]
 
     def run(self, stop):

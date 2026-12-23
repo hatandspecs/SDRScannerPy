@@ -45,6 +45,7 @@ frequency.
   | Hold | Stop scanning and hold the frequency playing now. The signal chain's checks leave that stop alone, even one still deciding, and a check that fires leaves a note instead; P25 still goes to the decoder when the Decoder row is on. Hold off carries on scanning; with nothing stopped, Hold pauses the scan |
   | ◀ / ▶ | Find the next signal down or up, and hold it. The skip list and temporary skips still apply, but the signal chain's checks leave the stop alone, as they do a frequency tuned by hand; press again for the next one |
   | ◀◀ / ▶▶ | Scan continuously down or up |
+  | Next in order / Strongest first | When one look at the tuner's window finds several signals, stop on the next one in the scan direction (the default), or on the strongest. Strongest first then visits the weaker ones it went past before the scan moves on, so none is left out. ◀ / ▶ always find the next signal. Remembered across restarts |
   | Skip for *t* | Leave this channel and resume; it is passed over for *t*, the *Temporary skip* setting (1 minute to 2 hours) |
   | Add to skip list | Skip this frequency permanently and resume |
 

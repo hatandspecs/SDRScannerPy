@@ -329,6 +329,58 @@ def test_continuous_scan_moves_on_in_its_direction():
     assert seq[:4] == [145_100_000, 147_300_000, 145_100_000, 147_300_000], seq
 
 
+def test_strongest_first_stops_on_the_strongest_then_the_weaker_ones():
+    # Three stations key up together. Next in order takes them up the band;
+    # Strongest first takes the strongest, then comes back for the weaker
+    # two, which the cursor did not move past.
+    tx = [(145_100_000, "NFM", 8.0, 40.0, 0.5, 0.02),
+          (146_000_000, "NFM", 16.0, 40.0, 0.5, 0.01),
+          (147_300_000, "NFM", 2.0, 40.0, 0.5, 0.05)]
+    for order, want in (("next", [145_100_000, 146_000_000]),
+                        ("strongest", [147_300_000, 145_100_000, 146_000_000])):
+        s = Scanner(SimRadio(tx=tx), enabled={"2m"})
+        s.command("stop_order", mode=order)
+        s.command("hold", mode="until_quiet")
+        s.command("scan", dir=1, cont=True)
+        seq = [l["f"] for l in lock_events(s, 22)]
+        assert seq[:len(want)] == want, (order, seq)
+
+
+def test_strongest_first_does_not_starve_a_weaker_station():
+    # Both always on, timed holds: the weaker one still gets its turn.
+    tx = [(145_100_000, "NFM", 1.0, 0.0, 0.0, 0.02),
+          (147_300_000, "NFM", 1.0, 0.0, 0.0, 0.05)]
+    s = Scanner(SimRadio(tx=tx), enabled={"2m"})
+    s.command("stop_order", mode="strongest")
+    s.command("hold", mode="timed", s=2)
+    s.command("scan", dir=1, cont=True)
+    seq = [l["f"] for l in lock_events(s, 12)]
+    assert seq[:2] == [147_300_000, 145_100_000], seq
+
+
+def test_a_seek_stops_on_the_next_signal_whatever_the_stop_order():
+    tx = [(145_100_000, "NFM", 1.0, 0.0, 0.0, 0.01),
+          (147_300_000, "NFM", 1.0, 0.0, 0.0, 0.05)]
+    s = Scanner(SimRadio(tx=tx), enabled={"2m"})
+    s.command("stop_order", mode="strongest")
+    s.command("tune", mhz=144.5)
+    s.command("scan", dir=1, cont=False)
+    lock_events(s, 2)
+    assert s.locked["f"] == 145_100_000 and s.locked["park"]
+
+
+def test_the_stop_order_is_saved_and_a_bad_one_ignored(tmp_path):
+    p = str(tmp_path / "settings.json")
+    s = Scanner(SimRadio(tx=[]), enabled={"2m"}, settings_path=p)
+    assert s.stop_order == "next"
+    s.command("stop_order", mode="loudest")
+    s.step()
+    assert s.stop_order == "next"
+    s.command("stop_order", mode="strongest")
+    s.step()
+    assert Scanner(SimRadio(tx=[]), settings_path=p).stop_order == "strongest"
+
+
 def test_tune_finds_group_and_mode():
     s = Scanner(SimRadio(tx=[(99_100_000, "WFM", 1.0, 0.0, 0.0, 0.05)]), enabled={"2m"})
     s.command("tune", mhz=99.1)                          # band not checked: still tunes
