@@ -1,0 +1,85 @@
+#!/bin/sh
+# AppRun -- the AppImage's entry point (tools/build_appimage.sh puts it at
+# the top of the AppDir).
+#
+# The AppImage carries Python, the scanner, SoapySDR's core, dsd-neo and
+# the YAMNet model. It carries no radio drivers: those belong to the
+# computer, installed with each radio's own software, and SoapySDR is
+# pointed at the computer's module folders below. A radio whose driver
+# and SoapySDR module are installed, and that is plugged in, shows in the
+# page's Radio list.
+set -e
+HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+PY="$HERE/usr/bin/python3"
+SHARE="$HERE/usr/share/sdrscannerpy"
+APP="$SHARE/sdrscannerpy"
+ARCH="$(uname -m)"
+
+# Radio drivers: every SoapySDR 0.8 module folder the computer has.
+# Distribution packages install to /usr (Fedora lib64, Debian and Ubuntu
+# lib/<arch>-linux-gnu, Arch lib); a module built from source, such as
+# SDRplay's, to /usr/local. A SOAPY_SDR_PLUGIN_PATH already set is kept,
+# ahead of these.
+dirs="${SOAPY_SDR_PLUGIN_PATH:-}"
+for d in /usr/local/lib64 /usr/local/lib/"$ARCH"-linux-gnu /usr/local/lib \
+         /usr/lib64 /usr/lib/"$ARCH"-linux-gnu /usr/lib; do
+    if [ -d "$d/SoapySDR/modules0.8" ]; then
+        dirs="${dirs:+$dirs:}$d/SoapySDR/modules0.8"
+    fi
+done
+export SOAPY_SDR_PLUGIN_PATH="$dirs"
+
+# A system module is built against the system's C++ library. When that is
+# newer than the one bundled here, load the system's first, or the module
+# fails to load with "GLIBCXX_3.4.NN not found". The bundled dsd-neo
+# drops the preload again (its wrapper, bin/dsd-neo).
+glibcxx() {
+    grep -ao 'GLIBCXX_3\.4\.[0-9]*' "$1" 2>/dev/null | sed 's/.*\.//' | sort -n | tail -n 1
+}
+for f in /usr/lib64/libstdc++.so.6 /usr/lib/"$ARCH"-linux-gnu/libstdc++.so.6 /usr/lib/libstdc++.so.6; do
+    if [ -e "$f" ]; then
+        sys="$(glibcxx "$f")"
+        own="$(glibcxx "$HERE/usr/lib/libstdc++.so.6")"
+        if [ -n "$sys" ] && [ -n "$own" ] && [ "$sys" -gt "$own" ]; then
+            export SDRSCANNERPY_SAVED_LD_PRELOAD="${LD_PRELOAD:-}"
+            export SDRSCANNERPY_LD_PRELOAD="$f"
+            export LD_PRELOAD="$f${LD_PRELOAD:+:$LD_PRELOAD}"
+        fi
+        break
+    fi
+done
+
+# Only the bundled Python's own packages.
+unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+
+case "${1:-}" in
+    --install-desktop)
+        exec "$PY" "$APP/install_desktop.py" ;;
+    --uninstall-desktop)
+        exec "$PY" "$APP/install_desktop.py" --uninstall ;;
+    --check)
+        exec "$PY" "$APP/drivers.py" ;;
+    --self-test)
+        exec "$PY" "$SHARE/self_test.py" ;;
+    --version)
+        cat "$SHARE/VERSION"
+        exit 0 ;;
+    -h|--help)
+        cat <<EOF
+SDRScannerPy $(cat "$SHARE/VERSION")
+
+  SDRScannerPy-$ARCH.AppImage                     start the scanner in its own window
+  SDRScannerPy-$ARCH.AppImage --source sim        start it on simulated stations, no radio
+  SDRScannerPy-$ARCH.AppImage --install-desktop   add it to the programs menu, and the
+                                                  command sdrscannerpy to ~/.local/bin
+  SDRScannerPy-$ARCH.AppImage --uninstall-desktop take those away again
+  SDRScannerPy-$ARCH.AppImage --check             which radio drivers it found, and why
+                                                  one did not load
+  SDRScannerPy-$ARCH.AppImage --version
+
+The scanner's own options:
+EOF
+        exec "$PY" "$APP/launcher.py" --help ;;
+esac
+exec "$PY" "$APP/launcher.py" "$@"

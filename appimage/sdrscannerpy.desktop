@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SDRScannerPy
+GenericName=Radio scanner
+Comment=Band scanner for software-defined radios; closing the window stops it
+Exec=sdrscannerpy
+Icon=sdrscannerpy
+Terminal=false
+Categories=AudioVideo;Audio;HamRadio;
+Keywords=SDR;scanner;radio;RTL-SDR;SDRplay;
+StartupWMClass=SDRScannerPy

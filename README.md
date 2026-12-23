@@ -168,31 +168,136 @@ built in but not yet tried.
 
 ## What it needs
 
-- Linux. Developed on Fedora 45.
+- Linux on x86_64 or aarch64 (64-bit ARM, such as a Raspberry Pi 5).
+  Developed on Fedora 45.
 - A radio and an antenna. Two are tested: the SDRplay RSPduo and the
   RTL-SDR Blog V4. Other RTL-SDRs, the other SDRplay RSPs, Airspy R2 and
   Mini, HackRF One, LimeSDR, ADALM-Pluto and bladeRF are built in but
   untested; [docs/radios.md](docs/radios.md) says what that means and
-  how to help test one. The radio is chosen on the page from those
-  plugged in; nothing is opened until one is chosen and Play pressed.
-- For the RSPduo: SDRplay's API, the SoapySDR driver for it, and the
-  conda environment `sdrplay_rspduo`. All three come from the companion
-  repository
-  [sdrplay-rspduo-fedora](https://github.com/hatandspecs/sdrplay-rspduo-fedora).
-- For an RTL-SDR only: the conda environment in `environment.yaml`,
-  which brings its driver, and on Fedora the `rtl-sdr` package for
-  permission to open it.
+  how to help test one.
+- The radio's own driver, installed on the computer: step 1 below.
 - Google Chrome or Chromium, for the app window. Without either, the
   page opens in the default browser.
 
-## Quick start
+## Install
 
-1. **Install the radio software.** For an RTL-SDR only, skip to the
-   box after this step. For the RSPduo, clone sdrplay-rspduo-fedora and
-   follow its README's quick start, steps 1, 2, 3 and 5 (check the USB
-   connection, download SDRplay's installer, install the API, connect
-   the antennas). Then build the conda environment as its "Optional: the
-   conda env" section describes:
+Both methods start with the radio's driver and use a terminal. After
+the driver, choose one of two ways to get SDRScannerPy itself:
+
+| Method | Needs | Gets you |
+|---|---|---|
+| **1. Download the AppImage** (recommended) | A browser or one `curl` command, then three commands | One file, a menu entry and the `sdrscannerpy` command |
+| **2. From a git clone** | git and conda | The source, the tests and the tools; what a contributor needs |
+
+Method 1 uses an AppImage from the
+[Releases page](https://github.com/hatandspecs/SDRScannerPy/releases/latest):
+Python, the scanner, the dsd-neo decoder and the speech and music model
+in one program that runs without installing anything else. It carries
+no radio drivers. It uses the ones installed on the computer, so every
+radio whose driver is installed and that is plugged in shows up in the
+page's Radio list.
+
+**Arch Linux and others on SoapySDR 0.9.** The AppImage uses SoapySDR
+0.8, as Fedora, Debian and Ubuntu do, and cannot load modules built for
+0.9, which Arch ships. On those systems use Method 2; `--check` says so
+when it finds 0.9 modules.
+
+### Step 1, both methods: the radio's driver
+
+Install the software that came with the radio, or its Linux driver,
+and SoapySDR's module for it. SoapySDR is the common layer the scanner
+reaches every radio through; each kind of radio has a small module for
+it.
+
+**RTL-SDR.** Two packages from the distribution, then keep the TV-tuner
+driver off the dongle:
+
+| Distribution | Command |
+|---|---|
+| Fedora | `sudo dnf install -y rtl-sdr soapy-rtlsdr` |
+| Ubuntu, Linux Mint, Debian, Raspberry Pi OS | `sudo apt install -y rtl-sdr soapysdr-module-rtlsdr` |
+
+```bash
+echo 'blacklist dvb_usb_rtl28xxu' | sudo tee /etc/modprobe.d/blacklist-rtlsdr.conf
+```
+
+Unplug the dongle and plug it in again. The RTL-SDR Blog V4 needs an
+rtl-sdr library new enough to know it: `rtl_test -t` should print
+`RTL-SDR Blog V4 Detected`. Fedora 45's, Ubuntu 24.04's and Linux
+Mint 22's do.
+
+**SDRplay (RSPduo and the other RSPs).** Two parts, neither packaged by
+the distributions: SDRplay's API, from
+[sdrplay.com](https://www.sdrplay.com/downloads/), and the SoapySDR
+module for it, SoapySDRPlay3, built from source. On Fedora, the
+companion repository
+[sdrplay-rspduo-fedora](https://github.com/hatandspecs/sdrplay-rspduo-fedora)
+does both: its quick start, steps 1 to 4, ends with
+`PASS  system SoapySDR finds the RSPduo`. It can be cloned or
+downloaded as a ZIP from its page. On other distributions, install the
+API with SDRplay's installer, then build
+[SoapySDRPlay3](https://github.com/pothosware/SoapySDRPlay3) as its
+README describes; it installs under `/usr/local`, where the scanner
+looks.
+
+**Other radios.** The distribution's SoapySDR module for the radio
+(Debian and Ubuntu: `soapysdr-module-airspy`, `-hackrf`, `-lms7`,
+`-bladerf`), plus the radio's own udev rule.
+[docs/radios.md](docs/radios.md) lists each radio's module. Fedora
+packages only the RTL-SDR's, among the radios here; a module built from
+source and installed under `/usr/local` works the same way.
+
+### Method 1: download the AppImage (recommended)
+
+1. **Download** `SDRScannerPy-x86_64.AppImage` from the
+   [latest release](https://github.com/hatandspecs/SDRScannerPy/releases/latest)
+   (`SDRScannerPy-aarch64.AppImage` on 64-bit ARM), and move it from
+   Downloads to a folder named `Applications` in the home folder. Or
+   let one command do both, for either kind of computer:
+
+   ```bash
+   mkdir -p ~/Applications && curl -fL -o ~/Applications/SDRScannerPy-$(uname -m).AppImage https://github.com/hatandspecs/SDRScannerPy/releases/latest/download/SDRScannerPy-$(uname -m).AppImage
+   ```
+
+2. **Make it runnable:**
+
+   ```bash
+   chmod +x ~/Applications/SDRScannerPy-$(uname -m).AppImage
+   ```
+
+3. **Check the radio drivers.** This lists each driver module found and
+   says why any did not load:
+
+   ```bash
+   ~/Applications/SDRScannerPy-$(uname -m).AppImage --check
+   ```
+
+   It ends with `Radios this scanner can open:` and the kinds of radio
+   it found drivers for.
+
+4. **Add it to the programs menu,** with the command `sdrscannerpy` in
+   `~/.local/bin`:
+
+   ```bash
+   ~/Applications/SDRScannerPy-$(uname -m).AppImage --install-desktop
+   ```
+
+5. **Start it** from the programs menu (under Sound & Video), or with
+   `sdrscannerpy` in a terminal.
+
+To update, download the new release over the old file. To remove it,
+run it once with `--uninstall-desktop`, then delete the file.
+
+### Method 2: from a git clone
+
+For working on the code: the tests, the tools and the documents come
+with it. The radio driver comes from a conda environment here, not
+from the system.
+
+1. **The radio's software.** For the RSPduo, clone sdrplay-rspduo-fedora
+   and follow its README's quick start, steps 1, 2, 3 and 5. Its
+   installer also builds the conda environment `sdrplay_rspduo`, with
+   the SDRplay module, which the steps below use:
 
    ```bash
    git clone https://github.com/hatandspecs/sdrplay-rspduo-fedora.git ~/git_repos/sdrplay-rspduo-fedora
@@ -202,110 +307,99 @@ built in but not yet tried.
    cd ~/git_repos/sdrplay-rspduo-fedora && ./install_sdrplay_fedora.sh
    ```
 
-   It ends with `all checks passed`.
+   It ends with `all checks passed`. For an RTL-SDR only, install
+   `rtl-sdr` and blacklist the TV-tuner driver as in step 1 above (the
+   conda environment brings the SoapySDR module), and after step 2
+   below create the environment from this repository:
 
-   > **RTL-SDR only.** Install the system package (the permission to
-   > open the dongle) and keep the TV-tuner driver off it:
-   >
-   > ```bash
-   > sudo dnf install -y rtl-sdr
-   > ```
-   >
-   > ```bash
-   > echo 'blacklist dvb_usb_rtl28xxu' | sudo tee /etc/modprobe.d/blacklist-rtlsdr.conf
-   > ```
-   >
-   > Then, after step 2, create the environment from the repository:
-   >
-   > ```bash
-   > cd ~/git_repos/SDRScannerPy && conda env create -f environment.yaml
-   > ```
-   >
-   > and use `~/.conda/envs/sdrscannerpy/bin/python` wherever the steps
-   > below say `~/.conda/envs/sdrplay_rspduo/bin/python`.
+   ```bash
+   cd ~/git_repos/SDRScannerPy && conda env create -f environment.yaml
+   ```
 
-2. **Get SDRScannerPy.**
+   Then use `~/.conda/envs/sdrscannerpy/bin/python` wherever the steps
+   below say `~/.conda/envs/sdrplay_rspduo/bin/python`.
+
+2. **Get SDRScannerPy:**
 
    ```bash
    git clone https://github.com/hatandspecs/SDRScannerPy.git ~/git_repos/SDRScannerPy
    ```
 
-3. **Add it to the programs menu.** This also adds the command
-   `sdrscannerpy`, in `~/.local/bin`. Run it again after moving the
-   repository.
+3. **The optional downloads,** once each: the speech and music model,
+   and dsd-neo, the digital decoder (a 16 MB program, GPL-3.0). Both are
+   checked against pinned checksums.
+
+   ```bash
+   cd ~/git_repos/SDRScannerPy && tools/fetch_yamnet.sh
+   ```
+
+   ```bash
+   cd ~/git_repos/SDRScannerPy && tools/fetch_dsd_neo.sh
+   ```
+
+4. **Add it to the programs menu,** with the command `sdrscannerpy` in
+   `~/.local/bin`. Run it again after moving the repository:
 
    ```bash
    cd ~/git_repos/SDRScannerPy && ~/.conda/envs/sdrplay_rspduo/bin/python sdrscannerpy/install_desktop.py
    ```
 
-4. **Start it**, in one of three ways. Close any other program using
-   the radio first: only one can hold it.
+5. **Start it** from the programs menu or with `sdrscannerpy`.
 
-   - **From the programs menu:** open SDRScannerPy (under Sound & Video).
-   - **From a terminal:**
+`tools/build_appimage.sh` builds the AppImage from a clone, the same way
+the release does.
 
-     ```bash
-     sdrscannerpy
-     ```
+## Using it
 
-   - **The optional parts.** Speech and music detection and the
-     digital decoder each need a download, once. The speech and music
-     model:
+Close any other program using the radio first: only one can hold it.
 
-     ```bash
-     cd ~/git_repos/SDRScannerPy && tools/fetch_yamnet.sh
-     ```
-
-     The digital decoder, dsd-neo (a 16 MB program, GPL-3.0, checked
-     against its published checksum):
-
-     ```bash
-     cd ~/git_repos/SDRScannerPy && tools/fetch_dsd_neo.sh
-     ```
-
-     Each is picked up at the next start. Settings has the **Signal
-     chain**: every check, grouped by the question it answers, with an
-     on/off button and a menu for what happens when it fires: *Play and
-     classify* (keep playing and note the verdict in Heard), *Pass over*,
-     *Temporary skip*, *Add to skip list*, or *Try the decoder*. The checks
-     are exclude filters: whatever none drops plays. The ones marked
-     *experimental* work and are still being tuned:
-
-     | Check | What it catches |
-     |---|---|
-     | ***Should it stop here at all?*** | |
-     | **Skip list** | Frequencies never stopped on |
-     | ***Is it digital?*** | |
-     | **Decoder** | Not a check: dsd-neo on or off, where the checks below send a stop set to **Try the decoder**. Off, those play and classify instead |
-     | **P25 check**, **Noise squelch** | P25 digital; noise with no FM quieting, which is also how DMR and NXDN look to an FM receiver. Either can hand the stop to dsd-neo: the voice is played, and on a trunked system's control channel the scanner follows each call to its voice channel |
-     | **Non-P25 digital** | Steady digital sound that is not P25, passed over or decoded |
-     | **Trunked control channel** | A decoded trunked system's control channel. Passed over for 5 minutes by default, since following one can hold the receiver for hours; *Follow its calls* stays and follows each call |
-     | ***Is it a real signal, or junk?*** | |
-     | **Static**, **Steady carrier** | Steady static the noise squelch let through; a carrier that never changes |
-     | ***What does it sound like?*** | |
-     | **Speech**, **Music**, **Other sound** | What a sound classifier hears: talk, music, or neither (tones, sirens, data). Music and Other sound set to Pass over keep the scanner on speech |
-
-     Whatever is set, *When a signal is found* still decides how long
-     the scanner stays: a digital channel counts as active while a call
-     is being decoded, so it moves on as any channel would. *Record held
-     audio* saves what it plays, and each decoded digital call, to the
-     recordings folder set on the page; the Heard list plays them back.
-     A check whose download is missing says so on its row.
-
-5. **Use it.** Check the groups to scan in *Bands to scan*, then press
-   **▶ Play**. The scanner stops on the next signal, plays it, and moves
-   on according to *When a signal is found*. **Hold** keeps the
+1. **Choose the radio** in the Radio list at the top of the page. It
+   lists the radios plugged in, by model. *No radio driver found* there
+   means no driver module loaded: see step 1 of Install, and run the
+   AppImage with `--check`.
+2. **Choose what to scan.** Check the groups in *Bands to scan*.
+3. **Press ▶ Play.** The scanner stops on the next signal, plays it, and
+   moves on according to *When a signal is found*. **Hold** keeps the
    frequency playing now; **Skip** moves on, and passes over that
-   frequency for the *Temporary skip* time (1 minute to 2 hours). The **Info** tab
-   in the window explains every control.
+   frequency for the *Temporary skip* time (1 minute to 2 hours).
+4. **Close the window** to stop it; that closes the radio. Started from
+   a terminal, Ctrl-C does the same.
 
-To try it without a radio, start it on the simulator:
+The **Info** tab in the window explains every control. To try it
+without a radio, start it on simulated stations:
 
 ```bash
 sdrscannerpy --source sim
 ```
 
-Started from a terminal, Ctrl-C stops it and closes the radio.
+Settings has the **Signal chain**: every check, grouped by the question
+it answers, with an on/off button and a menu for what happens when it
+fires: *Play and classify* (keep playing and note the verdict in
+Heard), *Pass over*, *Temporary skip*, *Add to skip list*, or *Try the
+decoder*. The checks are exclude filters: whatever none drops plays.
+The ones marked *experimental* work and are still being tuned:
+
+| Check | What it catches |
+|---|---|
+| ***Should it stop here at all?*** | |
+| **Skip list** | Frequencies never stopped on |
+| ***Is it digital?*** | |
+| **Decoder** | Not a check: dsd-neo on or off, where the checks below send a stop set to **Try the decoder**. Off, those play and classify instead |
+| **P25 check**, **Noise squelch** | P25 digital; noise with no FM quieting, which is also how DMR and NXDN look to an FM receiver. Either can hand the stop to dsd-neo: the voice is played, and on a trunked system's control channel the scanner follows each call to its voice channel |
+| **Non-P25 digital** | Steady digital sound that is not P25, passed over or decoded |
+| **Trunked control channel** | A decoded trunked system's control channel. Passed over for 5 minutes by default, since following one can hold the receiver for hours; *Follow its calls* stays and follows each call |
+| ***Is it a real signal, or junk?*** | |
+| **Static**, **Steady carrier** | Steady static the noise squelch let through; a carrier that never changes |
+| ***What does it sound like?*** | |
+| **Speech**, **Music**, **Other sound** | What a sound classifier hears: talk, music, or neither (tones, sirens, data). Music and Other sound set to Pass over keep the scanner on speech |
+
+Whatever is set, *When a signal is found* still decides how long the
+scanner stays: a digital channel counts as active while a call is being
+decoded, so it moves on as any channel would. *Record held audio* saves
+what it plays, and each decoded digital call, to the recordings folder
+set on the page; the Heard list plays them back. A check whose download
+is missing says so on its row (from a git clone, until step 3 of Method
+2 is done).
 
 ## Documentation
 

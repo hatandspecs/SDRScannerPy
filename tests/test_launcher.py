@@ -32,9 +32,17 @@ def listening(port):
 def env(tmp_path):
     """A stand-in browser and private state, data and bin folders."""
     stub = tmp_path / "browser"
-    stub.write_text('#!/bin/sh\necho "$@" > "$STUB_ARGS"\nexec sleep "${STUB_SLEEP:-3}"\n')
+    stub.write_text('#!/bin/sh\necho "$@" >> "$STUB_ARGS"\nexec sleep "${STUB_SLEEP:-3}"\n')
     stub.chmod(0o755)
-    e = dict(os.environ, SDRSCANNERPY_BROWSER=str(stub), STUB_ARGS=str(tmp_path / "args"),
+    # A stand-in notify-send first on the PATH, so a test that starts a
+    # second instance never puts a notification on the real desktop.
+    bindir = tmp_path / "stubbin"
+    bindir.mkdir()
+    (bindir / "notify-send").write_text('#!/bin/sh\necho "$@" >> "$STUB_NOTES"\n')
+    (bindir / "notify-send").chmod(0o755)
+    e = dict(os.environ, PATH=f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
+             STUB_NOTES=str(tmp_path / "notes"),
+             SDRSCANNERPY_BROWSER=str(stub), STUB_ARGS=str(tmp_path / "args"),
              XDG_STATE_HOME=str(tmp_path / "state"), XDG_DATA_HOME=str(tmp_path / "data"),
              SDRSCANNERPY_BIN_DIR=str(tmp_path / "bin"), PYTHONUNBUFFERED="1")
     return e, tmp_path
@@ -115,6 +123,75 @@ def test_a_running_scanner_gets_a_window_and_is_left_alone(env):
         assert "already running" in out
         assert srv.poll() is None and listening(port), "the existing server was stopped"
     finally:
+        srv.send_signal(signal.SIGINT)
+        srv.wait(20)
+
+
+def test_a_second_start_opens_no_second_window(env):
+    """Two starts in a row (a double double-click): the second finds the
+    first launcher holding the lock, and exits without a window."""
+    e, tmp = env
+    e["STUB_SLEEP"] = "120"
+    port = free_port()
+    first = launch(e, port)
+    try:
+        wait_for(tmp / "args")
+        second = launch(e, port)
+        out, _ = second.communicate(timeout=60)
+        assert second.returncode == 0, out
+        assert "already running" in out
+        assert len((tmp / "args").read_text().splitlines()) == 1, "a second window was opened"
+        assert "already open" in (tmp / "notes").read_text(), "no notification was shown"
+        assert first.poll() is None, "the first launcher stopped"
+    finally:
+        first.send_signal(signal.SIGTERM)
+        first.wait(20)
+
+
+def test_a_scanner_with_a_page_open_is_raised_not_given_another_window(env):
+    import asyncio
+    import threading
+
+    import aiohttp
+    e, tmp = env
+    port = free_port()
+    srv = subprocess.Popen([sys.executable, "scanner_server.py", "--source", "sim", "--port",
+                            str(port)], cwd=HERE, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+    got, ready, done = [], threading.Event(), threading.Event()
+
+    async def page():
+        async with aiohttp.ClientSession() as s, s.ws_connect(f"http://127.0.0.1:{port}/ws") as ws:
+            ready.set()
+            while not done.is_set():
+                try:
+                    m = await ws.receive(timeout=0.5)
+                except asyncio.TimeoutError:
+                    continue
+                if m.type == aiohttp.WSMsgType.TEXT and '"raise"' in m.data:
+                    got.append(m.data)
+                elif m.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                    return
+
+    t = threading.Thread(target=lambda: asyncio.run(page()), daemon=True)
+    try:
+        end = time.monotonic() + 60
+        while not listening(port):
+            assert time.monotonic() < end, "server never listened"
+            time.sleep(0.2)
+        t.start()
+        assert ready.wait(20), "the stand-in page never connected"
+        p = launch(e, port)
+        out, _ = p.communicate(timeout=60)
+        assert p.returncode == 0, out
+        assert "brought that window forward" in out
+        assert not (tmp / "args").exists(), "a window was opened"
+        end = time.monotonic() + 10
+        while not got and time.monotonic() < end:
+            time.sleep(0.1)
+        assert got, "the open page was not asked to come forward"
+    finally:
+        done.set()
         srv.send_signal(signal.SIGINT)
         srv.wait(20)
 

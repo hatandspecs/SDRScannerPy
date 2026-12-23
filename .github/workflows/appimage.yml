@@ -1,0 +1,80 @@
+# Build the AppImage for x86_64 and aarch64, run its self-test, and on a
+# version tag (v1.2.3) publish both to a GitHub Release. Run by hand
+# (Actions > AppImage > Run workflow) it builds and tests without
+# publishing; the AppImages are kept as the run's artifacts.
+name: AppImage
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04        # the oldest system it is built and tested on
+            platform: linux-64
+          - runner: ubuntu-22.04-arm
+            platform: linux-aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: micromamba
+        run: |
+          mkdir -p "$HOME/micromamba"
+          curl -fsSL --retry 3 "https://micro.mamba.pm/api/micromamba/${{ matrix.platform }}/latest" \
+            | tar -xj -C "$HOME/micromamba" bin/micromamba
+          echo "$HOME/micromamba/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.sha) }}
+          MAMBA_ROOT_PREFIX: ${{ runner.temp }}/mamba
+        run: tools/build_appimage.sh
+
+      - name: Self-test
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"   # no FUSE on the runners
+        run: dist/SDRScannerPy-*.AppImage --self-test
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # dsd-neo is GPL-3.0 and ships inside the AppImage, so its source for
+      # the bundled version goes out beside it.
+      - name: dsd-neo source
+        run: |
+          v="$(sed -n 's/^VERSION=//p' tools/fetch_dsd_neo.sh)"
+          curl -fsSL --retry 3 -o "dist/dsd-neo-$v-source.tar.gz" \
+            "https://github.com/arancormonk/dsd-neo/archive/refs/tags/$v.tar.gz"
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "SDRScannerPy $GITHUB_REF_NAME" --generate-notes

@@ -2124,7 +2124,7 @@ function connect() {
       buildChain(m);
       $("skipmin").value = m.skip_min; showSkipMin(m.skip_min);
       drawStep();
-      drawRadios(m.radios, m.radio_id);
+      drawRadios(m.radios, m.radio_id, m.radio_note);
       $("conn").textContent = m.radio_id ? "connected" : "choose a radio, then press Play";
       S.program = m.program; S.program_run = m.program_run; drawProgram();
       $("databox").hidden = !m.data_dir;
@@ -2141,7 +2141,10 @@ function connect() {
     }
     else if (m.type === "notice") $("conn").textContent = m.text;
     else if (m.type === "program") { S.program = m.program; S.program_run = m.running; drawProgram(); }
-    else if (m.type === "radios") drawRadios(m.radios, m.radio_id);
+    // SDRScannerPy started again while this window is open: come forward
+    // rather than open a second one. The desktop may only flag the window.
+    else if (m.type === "raise") { window.focus(); $("conn").textContent = "already open: this is the SDRScannerPy window"; }
+    else if (m.type === "radios") drawRadios(m.radios, m.radio_id, m.radio_note);
     // New radio: connect again for its groups and positions; the audio
     // keeps playing (a reload would need another click on Play).
     else if (m.type === "radio" || m.type === "data_dir") { ws.onclose = null; ws.close(); connect(); }
@@ -2150,12 +2153,14 @@ function connect() {
 }
 // The radio picker: the radios plugged in, by model (never a serial).
 // None is chosen until one is picked here, unless the last one picked is
-// plugged in again.
-function drawRadios(list, cur) {
+// plugged in again. `note` says why the list is empty when no driver
+// loaded, as opposed to no radio plugged in.
+function drawRadios(list, cur, note) {
   const sel = $("radiosel");
   sel.innerHTML = "";
   const none = document.createElement("option");
-  none.value = ""; none.textContent = list.length ? "Choose a radio" : "No radio found";
+  none.value = ""; none.textContent = list.length ? "Choose a radio" : (note || "No radio found");
+  sel.title = !list.length && note ? "No SoapySDR driver for a supported radio loaded. Install the radio's driver and its SoapySDR module, then start SDRScannerPy again. Info has more." : "";
   none.disabled = true;
   sel.appendChild(none);
   for (const r of list) {

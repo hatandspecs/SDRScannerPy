@@ -7,7 +7,9 @@ the PATH as the command `sdrscannerpy`. Per user: nothing needs root.
 
 Run it with the Python the scanner runs in: the command and the menu entry
 start the launcher with that interpreter. Re-run it after moving the
-repository or changing environments. The menu entry follows the
+repository or changing environments. Run from the AppImage
+(`SDRScannerPy-x86_64.AppImage --install-desktop`), they start the
+AppImage file instead; run it again after moving or renaming that file. The menu entry follows the
 freedesktop.org standards, so GNOME, KDE, Xfce and others pick it up.
 
 Writes (XDG_DATA_HOME defaults to ~/.local/share):
@@ -54,12 +56,23 @@ def refresh():
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def command_script(appimage=None):
+    """The `sdrscannerpy` command. From the AppImage it starts the AppImage
+    file (its mount point changes every run); otherwise this interpreter
+    and this checkout's launcher."""
+    if appimage:
+        return (f'#!/bin/sh\n# Written by SDRScannerPy --install-desktop\n'
+                f'exec "{appimage}" "$@"\n')
+    return (f'#!/bin/sh\n# Written by {os.path.join(HERE, "install_desktop.py")}\n'
+            f'exec "{sys.executable}" "{os.path.join(HERE, "launcher.py")}" "$@"\n')
+
+
 def install():
     for p in FILES.values():
         os.makedirs(os.path.dirname(p), exist_ok=True)
+    appimage = os.environ.get("APPIMAGE")
     with open(FILES["command"], "w") as fh:
-        fh.write(f'#!/bin/sh\n# Written by {os.path.join(HERE, "install_desktop.py")}\n'
-                 f'exec "{sys.executable}" "{os.path.join(HERE, "launcher.py")}" "$@"\n')
+        fh.write(command_script(appimage))
     os.chmod(FILES["command"], 0o755)
     with open(FILES["desktop"], "w") as fh:
         fh.write(desktop_entry(FILES["command"]))
@@ -67,7 +80,7 @@ def install():
     refresh()
     for p in FILES.values():
         print(f"wrote {p}")
-    print(f"Python: {sys.executable}")
+    print(f"AppImage: {appimage}" if appimage else f"Python: {sys.executable}")
     if BIN not in os.environ.get("PATH", "").split(os.pathsep):
         print(f"note: {BIN} is not on PATH; the menu entry works regardless")
 

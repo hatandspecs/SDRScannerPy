@@ -1,0 +1,15 @@
+#!/bin/sh
+# bin/dsd-neo inside the AppImage: runs the dsd-neo AppImage that
+# tools/build_appimage.sh unpacked beside this file. An AppImage cannot
+# be mounted from inside another without FUSE, so it ships unpacked.
+d="$(dirname "$(readlink -f "$0")")/dsd-neo.AppDir"
+# dsd-neo carries its own libraries; the C++ library AppRun preloads for
+# SoapySDR's system modules is not for it.
+if [ -n "${SDRSCANNERPY_LD_PRELOAD+x}" ]; then
+    if [ -n "${SDRSCANNERPY_SAVED_LD_PRELOAD:-}" ]; then
+        export LD_PRELOAD="$SDRSCANNERPY_SAVED_LD_PRELOAD"
+    else
+        unset LD_PRELOAD
+    fi
+fi
+APPDIR="$d" exec "$d/AppRun" "$@"

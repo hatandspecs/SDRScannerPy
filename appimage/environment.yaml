@@ -1,0 +1,19 @@
+# The Python environment inside the AppImage (tools/build_appimage.sh).
+#
+# SoapySDR's core and Python bindings only: no driver modules. Radio
+# drivers belong to the computer the AppImage runs on, installed with the
+# radio's own software, and AppRun points SoapySDR at the system's module
+# folders. environment.yaml at the top of the repository is the one for
+# running from a checkout, and carries the modules itself.
+name: sdrscannerpy-appimage
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - soapysdr=0.8.1
+  - numpy
+  - scipy
+  - aiohttp
+  - pip
+  - pip:
+      - ai-edge-litert==2.5.0   # speech and music detection (YAMNet)

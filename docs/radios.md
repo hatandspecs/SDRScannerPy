@@ -15,7 +15,7 @@ Only two radios have been tested on hardware. The rest are built from
 their specifications and their SoapySDR modules' behavior, and show as
 *untested* in the page's Radio list.
 
-| Radio | Profile | SoapySDR module (conda-forge) | Status |
+| Radio | Profile | SoapySDR module (conda-forge name) | Status |
 |---|---|---|---|
 | SDRplay RSPduo | `rspduo` | SoapySDRPlay3, with SDRplay's API (from sdrplay-rspduo-fedora) | **Tested**: 10-hour runs, sweep, listening, digital decoding |
 | RTL-SDR Blog V4 | `rtlsdr` | `soapysdr-module-rtlsdr` | **Tested**: measured with `tools/radio_probe.py`, 25 minutes on 2 m and 70 cm |
@@ -51,6 +51,17 @@ Airspy HF+ runs at 768 kS/s and up, and needs the resampler in
 on an RTL-SDR through direct sampling or the V4's upconverter.
 
 ## Installing a radio's driver
+
+Where the SoapySDR module comes from depends on how SDRScannerPy was
+installed:
+
+- **The AppImage** uses the computer's own modules, from its
+  `SoapySDR/modules0.8` folders, as the README's Install, step 1,
+  describes. The table above names each module; the distribution's
+  package names differ (Fedora `soapy-rtlsdr`, Debian and Ubuntu
+  `soapysdr-module-rtlsdr`). `SDRScannerPy-x86_64.AppImage --check` lists
+  what it found and why a module did not load.
+- **A git clone** uses the conda environment's modules, below.
 
 The environment in `environment.yaml` brings every module above except
 SoapySDRPlay3, which comes with SDRplay's API from

@@ -8,3 +8,5 @@ sdrscannerpy/bin/
 # Scratch notes that must never be committed. Field-survey write-ups and
 # unsanitized findings live in the author's private notebook instead.
 notes/
+build/
+dist/

@@ -1017,6 +1017,10 @@ class Scanner:
         # if that same radio is plugged in.
         self.radio = radio if radio is not None else NoRadio()
         self.radios = list(radios or [])
+        # What the Radio list says when it is empty because no driver
+        # loaded (drivers.radio_list_note), rather than because nothing is
+        # plugged in. Set by the server.
+        self.radio_note = ""
         self.open_radio = open_radio
         self.radio_id = None
         self.experimental = experimental    # offers the signal checks below
@@ -2016,7 +2020,7 @@ class Scanner:
                 if self.radio_id not in {x["id"] for x in self.radios}:
                     self._close_radio()
                     self.radio_id = None
-                self.on_log(dict(type="radios", radio_id=self.radio_id,
+                self.on_log(dict(type="radios", radio_id=self.radio_id, radio_note=self.radio_note,
                                  radios=[dict(id=x["id"], label=x["label"], profile=x["profile"])
                                          for x in self.radios]))
                 self.on_log(dict(type="notice", text=f"Radios found: {len(self.radios)}"))
@@ -2251,7 +2255,7 @@ class Scanner:
     # -- status -----------------------------------------------------------
     def state(self):
         st = dict(type="state", enabled=sorted(self.enabled), squelch=self.squelch_db,
-                    radio_id=self.radio_id,
+                    radio_id=self.radio_id, radio_note=self.radio_note,
                     radios=[dict(id=x["id"], label=x["label"], profile=x["profile"])
                             for x in self.radios],
                     band_squelch=self.band_sq,

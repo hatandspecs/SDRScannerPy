@@ -113,6 +113,17 @@ class Hub:
             self.clients.discard(ws)          # the page closed mid-send
 
 
+async def raise_window(request):
+    """The launcher, started again while a page is open: ask the open
+    pages to come forward, instead of a second window. Answers how many
+    pages are open; with none, the launcher opens a window."""
+    hub = request.app["hub"]
+    n = sum(1 for ws in hub.clients if not ws.closed)
+    if n:
+        hub.send(dict(type="raise"))
+    return web.json_response(dict(pages=n))
+
+
 async def recording(request):
     """A Heard entry's recording, for the page's play buttons: only files a
     Heard entry names (Scanner.recording_file), never a path."""
@@ -239,8 +250,16 @@ def main():
         chosen = next((x["id"] for x in radios if x["profile"] == opt.radio), None)
         if chosen is None:
             raise SystemExit(f"--radio {opt.radio}: none plugged in")
-    print("radios: " + ("; ".join(x["label"] for x in radios) or "none found; plug one in "
-                        "and press Look again on the page"), flush=True)
+    radio_note = ""
+    if opt.source != "sim":
+        import drivers
+        mods = drivers.modules()
+        radio_note = drivers.radio_list_note(mods)
+        if radio_note:
+            print(drivers.report(mods, __import__("SoapySDR").listSearchPaths()), flush=True)
+    print("radios: " + ("; ".join(x["label"] for x in radios) or (
+        "none: no radio driver loaded" if radio_note
+        else "none found; plug one in and press Look again on the page")), flush=True)
 
     def open_radio(rid):
         e = next(x for x in scanner.radios if x["id"] == rid)
@@ -284,8 +303,9 @@ def main():
                       settings_path=(None if opt.source == "sim"
                                      else os.path.join(opt.state_dir, paths.SETTINGS_FILE)),
                       tap=tap, digital=digital)
+    scanner.radio_note = radio_note
     if scanner.data_dir:
-        print(f"data: {scanner.data_dir}; recordings: {scanner.rec_dir}", flush=True)
+        print(f"data:{scanner.data_dir}; recordings: {scanner.rec_dir}", flush=True)
     scanner.find_radios = lambda: find_radios(opt.source)
     stop = threading.Event()
 
@@ -319,6 +339,7 @@ def main():
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/rec/{id}/{n}", recording)
     app.router.add_get("/program.json", program_export)
+    app.router.add_post("/raise", raise_window)
     app.on_startup.append(start)
     app.on_shutdown.append(shutdown)
     app.on_cleanup.append(cleanup)

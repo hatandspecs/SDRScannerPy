@@ -90,6 +90,7 @@ app sweep 0.8 s (1.34 s before). The first sweep of a run is slower,
 | `sdrscannerpy/devices.py` | Radio profiles (RSPduo; RTL-SDR, measured on a Blog V4) and a serial-free radio listing; `scanner.use_profile()` builds the scanner for one at start |
 | `sdrscannerpy/resample.py` | Streaming rational resampler, for radios whose rates do not divide to 250 kS/s; not yet used (the RTL-SDR runs at 2.0 MS/s, which does) |
 | `sdrscannerpy/soapy_env.py` | Points SoapySDR at this env's driver, quiets its logging, counts overflows |
+| `sdrscannerpy/drivers.py` | Which SoapySDR driver modules load and why one did not: the AppImage's `--check`, and the page's *No radio driver found* |
 | `sdrscannerpy/icons/sdrscannerpy.svg` | The app icon |
 | `sdrscannerpy/models/` | The YAMNet model, once downloaded (gitignored) |
 | `tests/` | Tests, as above; `conftest.py` puts `sdrscannerpy/` on the import path |
@@ -98,6 +99,9 @@ app sweep 0.8 s (1.34 s before). The first sweep of a run is slower,
 | `tools/gain_check.py` | Receive-only measurement: AGC against fixed IF gain for the sweep (not yet run) |
 | `tools/review_recordings.py` | Listening review of the recordings: a local page with a player, a "what it sounds like" menu and a notes box per recording, saved as typed (below) |
 | `tools/fetch_dsd_neo.sh` | Downloads dsd-neo and checks its SHA-256 |
+| `tools/build_appimage.sh` | Builds `dist/SDRScannerPy-<arch>.AppImage` from a clone (micromamba or conda, curl) |
+| `appimage/` | What only the AppImage uses: its environment (SoapySDR's core, no driver modules), `AppRun`, the dsd-neo wrapper, the desktop entry and `self_test.py` (`--self-test`) |
+| `.github/workflows/appimage.yml` | Builds and self-tests the AppImage for x86_64 and aarch64; on a `v*` tag, publishes both to a GitHub Release with the dsd-neo source and `SHA256SUMS` |
 | `docs/` | This guide, the user guide, how it works, the radios, the program format and its JSON Schema, and the screenshot |
 | `environment.yaml` | The Python packages the program needs |
 | `LICENSE` | GPL-3.0 |

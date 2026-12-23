@@ -13,8 +13,10 @@ The window has its own browser profile, so it runs as its own browser
 process: that is what lets the launcher wait for it to close. The profile
 also keeps the window's size and position between runs.
 
-- A scanner already serving the port: the launcher only opens a window on
-  it and leaves that server alone.
+- A scanner already serving the port, with its window open: the launcher
+  asks that window to come forward and exits, so a second start never
+  makes a second window. With no window open on it, the launcher opens
+  one and leaves that server alone.
 - No Chrome or Chromium: the page opens in the default browser, and the
   server runs until Ctrl-C here (its radio turns off 10 s after the last
   page closes).
@@ -25,6 +27,7 @@ SDRSCANNERPY_BROWSER names a browser command to use instead of the search
 below (the tests point it at a stand-in).
 """
 import argparse
+import fcntl
 import json
 import os
 import shutil
@@ -65,6 +68,41 @@ def is_scanner(port):
             return PAGE_MARK in r.read(4096).lower()
     except OSError:
         return False
+
+
+def raise_window(port):
+    """Ask a running scanner's open pages to come forward. The number of
+    pages open, or 0 when none is (or the scanner is too old to say)."""
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/raise", data=b"", method="POST")
+        with urllib.request.urlopen(req, timeout=2) as r:
+            return int(json.load(r).get("pages", 0))
+    except (OSError, ValueError):
+        return 0
+
+
+def tell_already_open(port):
+    """Bring the running scanner's window forward, and say so where a
+    double-click can see it: a desktop notification when notify-send is
+    there (a desktop may flag the window rather than raise it)."""
+    msg = f"{APP} is already open; switch to its window"
+    print(f"{APP}: already running on port {port}, in its window; brought that window forward")
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", APP, "-i", "sdrscannerpy", APP, msg],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def hold_lock(state=STATE):
+    """One launcher at a time per user: an open file under an exclusive
+    lock, held until this process exits (the kernel drops it then, even on
+    a crash). None when another launcher holds it."""
+    fh = open(os.path.join(state, "launcher.lock"), "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fh.close()
+        return None
+    return fh
 
 
 def data_folder(server_args, state=STATE):
@@ -139,11 +177,24 @@ def main(argv=None):
     url = f"http://127.0.0.1:{opt.port}/"
     os.makedirs(STATE, exist_ok=True)
 
+    # Another launcher already owns the window, or is still opening it
+    # (two double-clicks in a row): bring it forward and stop here.
+    lock = hold_lock()
+    if lock is None:
+        end = time.monotonic() + 30
+        while not raise_window(opt.port) and time.monotonic() < end:
+            time.sleep(0.5)
+        tell_already_open(opt.port)
+        return 0
+
     server = None
     if port_open(opt.port):
         if not is_scanner(opt.port):
             sys.exit(f"port {opt.port} is in use by something other than the scanner; "
                      f"try --port")
+        if raise_window(opt.port):
+            tell_already_open(opt.port)
+            return 0
         print(f"{APP}: a scanner is already running on port {opt.port}; opening a window on it")
     else:
         # A terminal sees the server's output; a desktop launch logs it.
@@ -154,7 +205,9 @@ def main(argv=None):
              *(["--experimental"] if opt.experimental else []),
              *(["--experimental-classify"] if opt.experimental_classify else []),
              *opt.server_arg],
-            cwd=HERE, stdout=out, stderr=subprocess.STDOUT,
+            # The state folder, not this one: run from the AppImage, this
+            # folder is read-only, and dsd-neo starts in the server's folder.
+            cwd=STATE, stdout=out, stderr=subprocess.STDOUT,
             env=dict(os.environ, PYTHONUNBUFFERED="1"))
 
     browser = None

@@ -24,8 +24,10 @@ example; this repository is only the scanner.
 - `tests/`: `conftest.py` inserts `../sdrscannerpy` into `sys.path`; tests
   that start a subprocess use `HERE` = the program folder as `cwd`. Run
   from the repository root: `python -m pytest -q tests`.
-- `tools/`: `fetch_yamnet.sh` (writes `sdrscannerpy/models/`) and
+- `tools/`: `fetch_yamnet.sh` (writes `sdrscannerpy/models/`),
+  `build_appimage.sh` (writes `build/` and `dist/`, both gitignored) and
   `gain_check.py` (inserts the program folder itself).
+- `appimage/`: what only the AppImage uses (below, "The AppImage").
 - `docs/`: `user-guide.md`, `how-it-works.md`, `development.md`,
   `screenshot.png`. The README is the plain-language overview and quick
   start; detail belongs in `docs/`.
@@ -46,6 +48,56 @@ example; this repository is only the scanner.
   the user's home.
 - **After moving the repository, rerun `sdrscannerpy/install_desktop.py`**:
   `~/.local/bin/sdrscannerpy` holds the absolute path to `launcher.py`.
+
+## The AppImage (2026-12-23)
+
+The recommended install: `SDRScannerPy-<arch>.AppImage` from GitHub
+Releases, built by `.github/workflows/appimage.yml` on a `v*` tag
+(`tools/build_appimage.sh`, the same locally). Install is in a terminal
+by design: the radio's driver needs one anyway, so a click-only route was
+dropped on 2026-12-23.
+
+- **It ships no radio drivers.** `appimage/environment.yaml` has
+  SoapySDR's core only; the build fails if the env brings a module.
+  `AppRun` sets `SOAPY_SDR_PLUGIN_PATH` to every system
+  `SoapySDR/modules0.8` folder (Fedora `lib64`, Debian/Ubuntu
+  `lib/<arch>-linux-gnu`, `/usr/local` for source builds such as
+  SoapySDRPlay3). Verified: the conda-forge SoapySDR appends that path
+  to `$CONDA_PREFIX/lib/SoapySDR/modules0.8`, colon-separated, and loads
+  a system-built module into its process.
+- **Fedora packages only `soapy-rtlsdr`** among the radios with
+  profiles (plus airspyhf and uhd). Debian/Ubuntu/Mint have rtlsdr,
+  airspy, hackrf, lms7 and bladerf modules, no plutosdr. **Arch ships
+  SoapySDR 0.9**: its `modules0.9` cannot load into 0.8, so Arch users
+  use a git clone; `drivers.report` says so when it finds them.
+- **Fedora 45's, Ubuntu 24.04's and Mint 22's librtlsdr 2.0.1 know the
+  Blog V4** (`RTL-SDR Blog V4 Detected` is in the library).
+- **dsd-neo ships unpacked** (`bin/dsd-neo.AppDir` plus the wrapper
+  `appimage/dsd-neo`): an AppImage cannot mount inside another without
+  FUSE. It expects libusb, libexpat and libxcb from the system, as on any
+  desktop; a bare container lacks them and fails `--self-test` there.
+- **libstdc++:** `AppRun` preloads the system's when it is newer than the
+  bundled one, for system modules built with a newer GCC; the dsd-neo
+  wrapper drops the preload again.
+- **The launcher's working folder is the state folder,** not
+  `sdrscannerpy/`, which is read-only in the AppImage and was dsd-neo's
+  working folder.
+- **One launcher per user** (`launcher.hold_lock`, `launcher.lock` in the
+  state folder). A second start, or a start against a scanner with a
+  page open (`POST /raise`), brings the window forward and exits. GNOME
+  on Wayland may only flag the window, hence the `notify-send`.
+- **`--install-desktop` from the AppImage** writes a command that runs
+  `$APPIMAGE`, the file's path, never the mount point; rerun it after
+  moving the file.
+- **The full suite runs in CI** (`.github/workflows/tests.yml`, every
+  push). It starts many simulated scanners and needs several GB; on a
+  small workstation, run the test files a change touches, one or two at
+  a time, and never beside the running app. Tests must never reach the
+  real desktop: `test_launcher.py` stubs the browser and `notify-send`.
+- **Version pins live in the fetch scripts.** `tools/fetch_dsd_neo.sh`'s
+  `VERSION` is read by the build and the release (the dsd-neo source
+  tarball attached to each release, for GPL-3.0). YAMNet's two digests
+  are pinned in `tools/fetch_yamnet.sh`.
 
 ## Project identity
 
@@ -81,9 +133,14 @@ is the full statement; the points that decide day-to-day work:
 
 ## Start here
 
+**This repository began fresh on 2026-12-23** with one commit and no
+history. The earlier history is in a private archive repository. Never
+merge, cherry-pick or add it as a remote here; copy files across if
+something is needed.
+
 | Read | For |
 |---|---|
-| `README.md` | What it is and is not, features, how far each is tested, screenshot, quick start (menu, `sdrscannerpy`, the optional downloads) |
+| `README.md` | What it is and is not, features, how far each is tested, screenshot, Install (the radio's driver, then the AppImage or a git clone) and Using it |
 | `docs/design-principles.md` | The project identity: operating model, Heard/skip/program separation, evidence over verdicts, receiver time, radio independence, the decision criteria |
 | `docs/user-guide.md`, `docs/how-it-works.md`, `docs/development.md` | The page and settings; the DSP and its measurements; tests and layout |
 | `PLAN.md` | The roadmap and to-dos. Tracked, and kept fit for a public repository (see below) |
