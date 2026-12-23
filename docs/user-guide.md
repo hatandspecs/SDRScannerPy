@@ -201,9 +201,12 @@ frequency.
   program* (a skip of that tone or code only), or *Skip ... in program,
   everything there*. On a digital stop's row, the menu also adds or
   excludes each talkgroup dsd-neo decoded on it. With the radio stopped, tuning turns it on. Enter or
-  clicking away saves it, Escape cancels. Stops the noise squelch or P25
-  check released before they were heard are "checked out" and hidden
-  unless *Show checked out* is ticked; the tab counts both. A stop that
+  clicking away saves it, Escape cancels. Stops a signal-chain check
+  released before they played (the noise squelch, the P25 check, static,
+  non-P25 digital, or a tone or code the program does not play) are
+  "checked out": hidden unless *Show checked out* is ticked, then listed
+  dimmed with the check's reason. The tab counts both. Stops the sound
+  checks released after playing are not checked out. A stop that
   carried voice says what kind beside its group: *voice analog* (played,
   and the speech classifier scored it 0.5 or more), *possible voice*
   (no classifier score, but a bursty level, a spread of 4 dB or more:

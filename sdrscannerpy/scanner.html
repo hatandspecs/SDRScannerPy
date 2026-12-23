@@ -195,7 +195,7 @@
 <body>
 <header>
   <h1>SDRScannerPy</h1>
-  <label class="small" title="Which radio to scan with. Nothing is opened until a radio is chosen and Play pressed.">Radio
+  <label class="small" data-help="h-radio" title="Which radio to scan with. Nothing is opened until a radio is chosen and Play pressed.">Radio
     <select id="radiosel"></select></label>
   <button id="radiolook" class="small" title="Look for radios plugged in since the start (stop the radio first)">Look again</button>
   <span class="small" id="conn">connecting...</span>
@@ -286,7 +286,7 @@
 </div>
 <div>
   <section>
-    <div class="tabs">
+    <div class="tabs" data-help="h-tabs">
       <button class="tab on" data-tab="tab-bands">Bands to scan</button>
       <button class="tab" data-tab="tab-heard">Heard <span class="small" id="heardcount"></span></button>
       <button class="tab" data-tab="tab-skip">Skip list <span class="small" id="skipcount"></span></button>
@@ -302,7 +302,7 @@
     </div>
     <div id="tab-heard" class="tabpane" hidden>
       <p class="tools">
-        <label title="Stops the noise squelch or P25 check released before they were heard"><input type="checkbox" id="showrej"> Show checked out</label>
+        <label data-help="h-showrej" title="Also list the stops a signal-chain check released before they played (noise squelch, P25, static, non-P25 digital, or a tone or code the program does not play), dimmed, with the check's reason under Ended"><input type="checkbox" id="showrej"> Show checked out</label>
         <select id="voicefilt" title="Voice: analog speech (the speech classifier; 'possible' from a bursty level alone), digital voice decoded, or digital calls that were encrypted">
           <option value="">All stops</option><option value="any">Voice, any kind</option>
           <option value="analog">Analog voice</option><option value="digital">Digital voice</option>
@@ -803,6 +803,62 @@
         <dd>Fires on what is neither speech nor music: tones, sirens, data, hiss. <span
           class="ex">Example: Pass over with Music on too: the scanner stays only on
           speech.</span></dd>
+        <dt id="h-radio">Radio / Look again</dt>
+        <dd>Radio: which receiver to scan with. Nothing is opened until one is chosen and Play is
+          pressed. Look again: search for radios plugged in since the scanner started; stop the
+          radio first.</dd>
+        <dt id="h-tabs">Tabs</dt>
+        <dd>Bands to scan, Heard, Skip list, Program and Info. The figure beside a tab's name
+          counts what it holds: Heard, the stops that played and those checked out (or, with a
+          voice filter chosen, the stops shown out of all kept); Skip list, the permanent entries
+          and the temporary skips running; Program, its picks, and <i>scanning</i> while it
+          runs.</dd>
+        <dt id="h-treebtns">Expand all / Collapse all</dt>
+        <dd>Open or close every category and group in the tab's tree. A click on a category or
+          group row opens or closes that one; the tab remembers which are closed.</dd>
+        <dt id="h-voicefilt">Voice filter (Heard)</dt>
+        <dd>Which stops Heard lists. <i>All stops</i>; <i>Voice, any kind</i>: analog speech,
+          possible voice, decoded digital voice or encrypted calls; <i>Analog voice</i>: speech
+          the classifier scored, and possible voice (a bursty level alone); <i>Digital voice</i>:
+          decoded or encrypted digital calls; <i>No voice</i>: the rest. The tab's count then reads
+          stops shown out of all kept.</dd>
+        <dt id="h-sort">Sort (Heard, Skip list)</dt>
+        <dd>The order within each group: by frequency or by time, either way round. The
+          categories and groups themselves stay in band order.</dd>
+        <dt id="h-expimp">Export / Import (Heard, Skip list)</dt>
+        <dd>Export saves the list as a JSON file. Import merges a file's entries into the list:
+          nothing already there is removed. On Heard an entry already present (the same stop) is
+          replaced by the file's, keeping a note made here; on the Skip list an entry for the same
+          frequency or range takes the file's description and note.</dd>
+        <dt id="h-clear">Clear all (Heard, Skip list)</dt>
+        <dd>Asks for a second click. Heard: empties the list; recordings stay in the recordings
+          folder. Skip list: removes every entry added and ends every temporary skip; the radio's
+          own clock harmonics and the band plan's skips stay.</dd>
+        <dt id="h-skipadd">Add (Skip list)</dt>
+        <dd>Type one frequency in MHz, or a range (<i>488-494</i> or <i>488 to 494</i>) to skip
+          every channel from the first to the second, then Add or Enter. A range shows as
+          <i>488 to 494</i>, with a red bar along the bottom of the activity strip.</dd>
+        <dt id="h-progtab">Program tab</dt>
+        <dd>The name box and Notes save when left. <i>Scan this program</i> is the same as
+          <i>Scan: Program</i> in the left panel. New starts an empty program, Load replaces this
+          one with a file, Export saves a copy; each asks first where something would be lost.
+          The row above Picks adds a frequency by hand: its mode (Auto takes the band plan's),
+          its digital mode if known, <i>analog too</i>, and a name; Add pick or Add skip. In each
+          pick's row, <i>Priority</i> marks it a priority channel, and every box edits it in place.
+          Groups lists the band-plan groups scanned whole; <i>Use the checked groups</i> copies
+          the ones checked on Bands to scan. See <i>Programs: picks, skips and which wins</i>
+          above.</dd>
+        <dt id="h-showrej">Show checked out (Heard)</dt>
+        <dd>A stop is <i>checked out</i> when a check in the signal chain released it before it
+          played: the noise squelch, the P25 check, static, non-P25 digital, or a tone or code the
+          program does not play. Off (the default): Heard lists only the stops that played.
+          On: the checked-out ones are listed too, dimmed, each with the check's reason under
+          Ended, for seeing what the chain is passing over. The tab's count gives both:
+          <i>(300, and 839 checked out)</i>; with a voice filter chosen it reads <i>74 of 1139</i>,
+          the stops shown out of all kept. Stops the sound checks (speech, music,
+          other sound) released after playing are not checked out; they are always listed.
+          <span class="ex">Example: tick it after a run to see whether the noise squelch passed
+          over a weak repeater you wanted, then lower the squelch for its group.</span></dd>
         <dt id="h-offgrid-btn">Find off-grid signals</dt>
         <dd>See Activity map and off-grid signals above.</dd>
         <dt id="h-rec">Record held audio</dt>
@@ -2156,7 +2212,13 @@ window.addEventListener("resize", () => drawStrip(null, null));
 const HELP_BY_ID = {vfo: "h-vfo", freq: "h-vfo", pause: "h-hold", audio: "h-play", scanDownCont: "h-scan",
   scanUpCont: "h-scan", seekDown: "h-seek", seekUp: "h-seek", lockout: "h-lockout", skip: "h-skip",
   scanmode: "h-scanmode", vol: "h-volume", sq: "h-squelch", hang: "h-hang", discover: "h-offgrid-btn",
-  tstep: "h-tstep", hold: "h-holdmode", holds: "h-holds", databox: "h-datadir", chain: "h-chain"};
+  tstep: "h-tstep", hold: "h-holdmode", holds: "h-holds", databox: "h-datadir", chain: "h-chain",
+  radiosel: "h-radio", radiolook: "h-radio",
+  bandsopen: "h-treebtns", bandsfold: "h-treebtns", heardopen: "h-treebtns", heardfold: "h-treebtns",
+  skipopen: "h-treebtns", skipfold: "h-treebtns", voicefilt: "h-voicefilt", heardsort: "h-sort",
+  skipsort: "h-sort", heardexp: "h-expimp", heardimp: "h-expimp", skipexp: "h-expimp",
+  skipimp: "h-expimp", heardclear: "h-clear", skipclear: "h-clear", addmhz: "h-skipadd", add: "h-skipadd",
+  "tab-prog": "h-progtab"};
 function helpFor(el) {
   for (let e = el; e && e !== document.body; e = e.parentElement) {
     if (e.dataset && e.dataset.help) return e.dataset.help;

@@ -146,3 +146,17 @@ def test_priority_and_preempt_are_saved_and_program_mode_turns_priority_mode_off
     s.command("program", op="run", on=True)
     s.step()
     assert not s.priority_on and s._priority_active()
+
+
+def test_a_program_stop_is_filed_under_its_frequencys_group_in_heard():
+    # A pick's channel has band "program", which Heard's tree filed under
+    # Other / Outside the band list (2026-12-23).
+    tx = [(146_940_000, "NFM", 3.0, 9.0, 0.5, 0.05)]
+    s = Scanner(SimRadio(tx=tx), enabled={"70cm"})
+    prio(s, 146_940_000, name="Local repeater")
+    s.command("priority", on=True)
+    s.command("hold", mode="until_quiet")
+    s.command("hang", s=1)
+    s.command("scan", dir=1, cont=True)
+    logs = [l for l in lock_events(s, 7) if l["f"] == 146_940_000]
+    assert logs and all(l["band"] == "2m" and l["group"] == "Local repeater" for l in logs), logs

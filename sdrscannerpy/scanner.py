@@ -3674,8 +3674,12 @@ class Scanner:
             if self.clock + wait > self.skips.get(home, 0):
                 self._skip_freq(home, wait, why_skip)
             L["f"] = home
+        # band: the group the frequency belongs to, as _tag_bands files
+        # entries on load, so Heard's tree puts a program pick or a found
+        # channel under its own group, not "Outside the band list" (the
+        # channel's own band is "program" or "found"). group keeps its name.
         log = dict(type="log", time=L["wall"], f=L["f"], group=L["band"]["group"],
-                   band=L["band"]["id"],
+                   band=band_for(L["f"])["id"],
                    demod=L["band"]["mode"],
                    seconds=round(L["last_open"] - L["start"], 1),
                    # How long the scanner stayed; `seconds` is the time open.
