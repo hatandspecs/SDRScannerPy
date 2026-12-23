@@ -6,6 +6,7 @@ name: Tests
 
 on:
   push:
+    branches: ["**"]   # not tags: a release tag's commit was tested when it was pushed
   pull_request:
   workflow_dispatch:
 
