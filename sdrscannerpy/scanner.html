@@ -1,0 +1,2173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SDRScannerPy</title>
+<style>
+  :root { --bg:#14171c; --panel:#1d2128; --line:#2c323c; --text:#dde3ea; --dim:#8a95a3;
+          --accent:#5fb3ff; --live:#46d18a; --warn:#f0b450; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; gap:18px;
+           align-items:center; flex-wrap:wrap; }
+  h1 { font-size:17px; margin:0 12px 0 0; font-weight:600; }
+  main { display:grid; grid-template-columns: 440px minmax(0,1fr); gap:16px; padding:16px 20px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:0 0 10px; }
+  button { background:#2a313b; color:var(--text); border:1px solid #3a424e; border-radius:6px;
+           padding:6px 12px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  button.on { background:#1f3a52; border-color:var(--accent); }
+  /* Who skipped a frequency: you, an automatic check, the built-in list, or a file. */
+  .by { font-size:11px; padding:1px 7px; border-radius:9px; border:1px solid; white-space:nowrap; }
+  .by-you { color:#9fd3ff; border-color:#3b6e96; }
+  .by-auto { color:#f0c674; border-color:#7a6430; }
+  .by-builtin { color:var(--dim); border-color:var(--line); }
+  .by-import { color:#c5a3ff; border-color:#5b4690; }
+  h3.sub { font-size:13px; color:var(--dim); font-weight:500; margin:14px 0 4px; }
+  button.warn { background:#5a2020; border-color:#d05050; color:#fff; }
+  #radiosel { background:#151c25; color:inherit; border:1px solid #34465a; border-radius:4px; padding:5px 6px; font:inherit; margin-left:6px; }
+  .tools select, .tools input[type=number] { background:#151c25; color:inherit; border:1px solid #34465a; border-radius:4px; padding:5px 6px; font:inherit; }
+  .controls { display:flex; flex-direction:column; gap:6px; margin:12px 0 0; }
+  .controls .transport { display:grid; grid-template-columns:1.6fr repeat(4, 1fr); gap:6px; }
+  .transport button { font-size:15px; white-space:nowrap; }
+  .controls button.wide { width:100%; padding:9px; }
+  label.inline { display:flex; align-items:center; gap:8px; color:var(--dim); }
+  input[type=range] { width:120px; }
+  #now { font-size:15px; }
+  /* Fixed-size readout: one line per row, empty rows keep their height and
+     long text is cut with an ellipsis, so nothing below it ever moves. */
+  /* Numbers in the readout sit in fixed-width monospaced fields, padded
+     with figure spaces, so the text around them never shifts sideways. */
+  .num { font-family:ui-monospace, monospace; white-space:pre; color:var(--text); }
+  .readout .line { height:1.5em; line-height:1.5em; white-space:nowrap; overflow:hidden;
+                   text-overflow:ellipsis; }
+  .vfo { height:42px; white-space:nowrap; }
+  .vfo { font:600 30px/1.15 ui-monospace, monospace; cursor:text; user-select:none; display:inline-block;
+         padding:2px 4px; border-radius:6px; border:1px solid transparent; }
+  .vfo:hover { border-color:var(--line); }
+  .vfo.editing { border-color:var(--accent); }
+  .vfo .d { padding:0 1px; border-radius:3px; }
+  .vfo .lead { opacity:.3; }
+  .vfo .dot { opacity:.55; }
+  .vfo .d.sel { background:#24507a; color:#fff; }
+  .vfo .d.cur { box-shadow:inset 0 -3px 0 #9fd0ff; }
+  .vfo .unit { font-size:15px; color:var(--dim); margin-left:8px; font-weight:400; }
+  .vfo .typed { color:#fff; }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin:-4px 0 12px; }
+  .tab { border:1px solid transparent; border-bottom:none; border-radius:6px 6px 0 0; background:none;
+         color:var(--dim); padding:7px 14px; text-transform:uppercase; letter-spacing:.06em; font-size:12.5px; }
+  .tab.on { color:var(--text); background:#232933; border-color:var(--line); }
+  #now .group { color:var(--accent); font-weight:600; }
+  #now.live .vfo { color:var(--live); }
+  .meter { height:8px; background:#11141a; border-radius:4px; overflow:hidden; margin:8px 0; }
+  .meter > div { height:100%; width:0; background:var(--live); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; vertical-align:top; padding:7px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--dim); font-weight:500; font-size:12px; }
+  tr.off td:not(:first-child) { color:var(--dim); }
+  tr.active td { background:#173024; }
+  td.range, td.mode { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  p.tools { display:flex; gap:8px; align-items:center; margin:0 0 8px; }
+  p.tools label { margin-right:auto; }
+  /* Note cells: a visible box (inset outline, lighter fill) so they read
+     as a field to click, wide enough to write in, and wrapping long notes. */
+  .notecell { cursor:text; background:#151c25; box-shadow:inset 0 0 0 1px #34465a;
+              white-space:pre-wrap; overflow-wrap:anywhere; min-width:14em; }
+  #log td.notecell { width:32%; }
+  .notecell .small { color:var(--dim); font-style:italic; }
+  .notecell:hover, td.fq:hover { background:#1b2733; }
+  textarea.noteedit { width:100%; box-sizing:border-box; min-height:3.2em; resize:vertical;
+                      font:inherit; color:inherit; background:#0f151c; border:1px solid var(--accent); }
+  td.fq { cursor:pointer; }
+  .noteedit { width:100%; box-sizing:border-box; }
+  tr.rej { color:var(--dim); }
+  .recdir { display:flex; gap:6px; } .recdir input { flex:1; min-width:0; }
+  .vt { font-weight:600; } .vt-digital { color:var(--accent); } .vt-encrypted { color:var(--warn); } .vt-analog { color:var(--live); } .vt-possible { color:var(--dim); } .vt-trunk { color:var(--accent); font-weight:400; }
+  .recs { margin-top:3px; display:flex; flex-wrap:wrap; gap:4px; } .recs button { font-size:11px; padding:1px 6px; }
+  td.range .excl { white-space:normal; max-width:14em; }
+  tr.node td { cursor:pointer; user-select:none; background:#1a1f27; }
+  tr.node.d0 td { background:#20262f; font-size:14px; }
+  tr.node:hover td { background:#243040; }
+  tr.node.d1 td { padding-left:26px; }
+  tr.node.d2 td { padding-left:44px; background:#181c23; font-weight:400; }
+  tr.node.d2 b { font-weight:600; }
+  #log tr.leaf.chanleaf td:first-child { padding-left:62px; }
+  .twisty { display:inline-block; width:18px; color:var(--dim); }
+  #bands td.tw { white-space:nowrap; }
+  #log tr.leaf td:first-child, #lockouts tr.leaf td:first-child { padding-left:44px; }
+  #bands tr.leaf td:first-child { padding-left:26px; }
+  td .notes { color:var(--warn); font-size:12px; margin-top:3px; }
+  .small { color:var(--dim); font-size:12px; }
+  #log td, #lockouts td { font-variant-numeric:tabular-nums; }
+  .guide { color:var(--dim); font-size:12.5px; margin:8px 0 0; }
+  .info p, .info ol, .info ul { max-width:75ch; margin:0 0 12px; }
+  .info li { margin:0 0 6px; }
+  .info table.modes { max-width:110ch; margin:0 0 12px; font-size:13px; }
+  .info h3 { font-size:15px; margin:18px 0 8px; color:var(--accent); }
+  .info h3:first-child { margin-top:4px; }
+  /* Info folds by section (built by buildInfo), with contents at the top. */
+  .info details.infosec { border-top:1px solid var(--line); }
+  .info details.infosec > summary { cursor:pointer; padding:8px 0; list-style:none; display:flex; gap:8px; align-items:baseline; }
+  .info details.infosec > summary::-webkit-details-marker { display:none; }
+  .info details.infosec > summary::before { content:"\25B8"; color:var(--accent); width:1em; font-size:16px; }
+  .info p.tools { max-width:none; }
+  .info details.infosec[open] > summary::before { content:"\25BE"; }
+  .info details.infosec > summary h3 { display:inline; margin:0; }
+  .info details.infosec > :not(summary) { margin-left:1.6em; }
+  .info nav.toc { margin:0 0 12px; }
+  .info nav.toc ol { margin:4px 0 0; padding-left:1.6em; columns:2; column-gap:2em; max-width:90ch; }
+  .info nav.toc > ol > li { break-inside:avoid; margin:0 0 6px; }
+  .info nav.toc ul { margin:2px 0 0; padding-left:1.2em; font-size:12.5px; }
+  .info nav.toc ul li { margin:0 0 1px; }
+  .info nav.toc a { color:var(--accent); text-decoration:none; }
+  .info nav.toc a:hover { text-decoration:underline; }
+  .setrow { display:grid; grid-template-columns: 8.5em 1fr 4.5em; align-items:center; gap:8px; margin:6px 0; color:var(--dim); }
+  .setrow input[type=range] { width:100%; }
+  .setlabel { color:var(--dim); margin:12px 0 6px; }
+  /* Segmented picker: one button per choice, the chosen one lit. */
+  .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .seg button { text-align:left; }
+  #hold button:last-child:nth-child(odd) { grid-column:1 / -1; }
+  .seg3 { grid-template-columns:repeat(6, 1fr); }
+  .seg3 button { text-align:center; padding:6px 4px; }
+  .seg button.on { background:#1f3a52; border-color:var(--accent); color:#fff; }
+  /* Signal chain: the checks grouped by the question each answers, cheapest
+     and most certain first; each row shows when it runs. */
+  .chkhead { margin:12px 0 2px; font-weight:600; font-size:13px; color:var(--text); }
+  .chkhead:first-child { margin-top:2px; }
+  .chkhead .small { font-weight:400; color:var(--dim); }
+  .chk { display:grid; grid-template-columns:0.6em minmax(0, 1fr) 10.5em; gap:4px 8px; align-items:center;
+         padding:6px 0; border-bottom:1px solid var(--line); }
+  .chk.under { grid-template-columns:1.8em minmax(0, 1fr) 10.5em; }
+  .chk::before { content:""; }
+  .chk.under::before { content:"\21B3"; color:var(--dim); text-align:right; }
+  .chk .nm { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .chk .nm button { padding:3px 9px; }
+  .chk .nm button.on { background:#1f3a52; border-color:var(--accent); color:#fff; }
+  .chk .when { grid-column:2 / -1; color:var(--dim); font-size:12px; }
+  .chk select { font:inherit; font-size:12.5px; width:100%; }
+  .chk .sub { grid-column:2 / -1; }
+  button.mini { padding:1px 7px; font-size:12px; }
+  /* The activity strip: the tuner's window, under the frequency. */
+  #strip { display:block; width:100%; height:30px; margin:6px 0 0; background:#0b1118;
+           border:1px solid var(--line); border-radius:4px; cursor:crosshair; }
+  #stripinfo { min-height:1.3em; }
+  /* Ctrl-click help: the Info entry it lands on. */
+  .helpflash { outline:2px solid var(--accent); outline-offset:4px; border-radius:4px; }
+  .info dl.ref dt { font-weight:600; margin-top:10px; }
+  .info dl.ref dd { margin:2px 0 0 1.2em; max-width:75ch; }
+  .info dl.ref dd .ex { color:var(--dim); }
+  .chk.na { opacity:.55; }
+  .badge { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--warn);
+           border:1px solid var(--warn); border-radius:4px; padding:0 4px; }
+  td.sq { white-space:nowrap; }
+  /* Right-click menu on Heard and Skip list rows. */
+  .ctx { position:fixed; z-index:20; background:#1b212a; border:1px solid var(--line); border-radius:6px;
+         padding:4px 0; box-shadow:0 6px 20px #0008; min-width:15em; }
+  .ctx button { display:block; width:100%; text-align:left; border:none; border-radius:0; background:none; padding:6px 12px; }
+  .ctx button:hover { background:#243040; }
+  .ctx .small { padding:4px 12px; }
+  #ppicks input, #ppicks select, #pskips input { font:inherit; font-size:12.5px; width:100%; box-sizing:border-box; }
+  #ppicks td.hz { white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #pnotes { margin:0 0 6px; }
+  #ppicks td.dig { white-space:nowrap; } #ppicks td.dig select { width:auto; } #ppicks td.dig input { width:auto; }
+  #ppicks select.md { width:auto; min-width:5em; } #ppicks input.nm { min-width:6em; } #pskips select { font:inherit; font-size:12.5px; }
+  .padd { flex-wrap:wrap; }
+  .pgroup { display:inline-block; margin:2px 6px 2px 0; padding:2px 6px; border:1px solid var(--line); border-radius:4px; }
+  .pgroup a { margin-left:4px; }
+  td.sq input[type=number] { width:4em; }
+  td.sq input:disabled { opacity:.45; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SDRScannerPy</h1>
+  <label class="small" title="Which radio to scan with. Nothing is opened until a radio is chosen and Play pressed.">Radio
+    <select id="radiosel"></select></label>
+  <button id="radiolook" class="small" title="Look for radios plugged in since the start (stop the radio first)">Look again</button>
+  <span class="small" id="conn">connecting...</span>
+</header>
+<main>
+<div>
+  <section id="now">
+    <h2>Now</h2>
+    <div class="vfo" id="vfo" title="Click to enter a frequency, or just type one"><span id="freq"></span><span class="unit">MHz</span></div>
+    <canvas id="strip" data-help="h-strip" title="Activity strip: the tuner's window. Brighter is busier, and recent activity is blue; older is gray. White: the frequency now. Yellow ticks: found channels. Red ticks: the skip list. The dark band in the middle is the radio's blind spot"></canvas>
+    <div class="line small" id="stripinfo"></div>
+    <div class="readout">
+      <div class="line small" id="scanstate"></div>
+      <div class="line"><span class="group" id="group"></span></div>
+      <div class="line small" id="level"></div>
+      <div class="line small" id="held"></div>
+      <div class="line small" id="sigstate"></div>
+      <div class="line small" id="tone" data-help="h-tone"><span id="tonetext"></span></div>
+      <div class="line small" id="digline"></div>
+      <div class="meter"><div id="bar"></div></div>
+      <div class="line small" id="sweep"></div>
+      <div class="line small" id="dropped"></div>
+    </div>
+    <!-- Hold above the transport and the skip buttons below it, each full
+         width, so either is a straight move from any transport button. -->
+    <div class="controls">
+      <button id="pause" class="wide" title="Stop the scan and hold the frequency playing now (Space)">Hold</button>
+      <div class="transport">
+        <button id="audio" title="Turn the radio on">&#9654; Play</button>
+        <button id="scanDownCont" title="Scan down, keep going">&#9664;&#9664;</button>
+        <button id="seekDown" title="Find next signal down and hold">&#9664;</button>
+        <button id="seekUp" title="Find next signal up and hold">&#9654;</button>
+        <button id="scanUpCont" title="Scan up, keep going">&#9654;&#9654;</button>
+      </div>
+      <button id="lockout" class="wide" disabled>Add to skip list</button>
+      <button id="skip" class="wide" disabled title="Pass over this frequency for the time set in Settings, Temporary skip">Skip for 1 min</button>
+    </div>
+    <div class="settings">
+      <div class="setlabel" title="Discovery scans the groups checked on Bands to scan and, with Find off-grid signals, what the activity map finds. Program scans only the program's picks and groups. The signal chain applies to both">Scan</div>
+      <div class="seg" id="scanmode">
+        <button data-m="discovery" title="Scan the groups checked on Bands to scan">Discovery (groups)</button>
+        <button data-m="program" title="Scan the Program tab's picks and groups only">Program</button>
+      </div>
+      <h2 style="margin-top:16px">Settings <span class="small" style="font-weight:normal">&middot; Ctrl-click any control for its help</span></h2>
+      <div class="setrow"><span>Volume</span><input id="vol" type="range" min="0" max="2" step="0.05" value="1"><span class="num" id="volv"> 100%</span></div>
+      <div class="setrow"><span>Master squelch</span><input id="sq" type="range" min="0" max="40" step="1"><span class="num" id="sqv"></span></div>
+      <div class="setrow" title="How long to wait after a signal stops before moving on, for the reply"><span>Hang</span><input id="hang" type="range" min="0.5" max="8" step="0.5"><span class="num" id="hangv"></span></div>
+      <div class="setrow" data-help="h-skipmin" title="How long the Skip button passes over a frequency, and a check set to Temporary skip"><span>Temporary skip</span><input id="skipmin" type="range" min="1" max="120" step="1"><span class="num" id="skipminv"></span></div>
+      <div class="seg" id="skipclock" data-help="h-skipcount" title="Whether temporary skips count down only while the radio runs, or by the clock, whatever the radio is doing">
+        <button data-m="running">Count down while the radio runs</button>
+        <button data-m="always">Count down always</button>
+      </div>
+      <div class="setlabel" title="Grouped by the question each check answers, most certain first; each row says when it runs. The first that fires decides. Each can be switched off, and each says what happens when it fires">Signal chain (grouped by the question each check answers)</div>
+      <div id="chain"></div>
+      <div class="setlabel"></div>
+      <div class="seg">
+        <button id="discover" title="On: every look adds what it saw to the activity map, and busy spots off the band plan's channels (inside a checked group, or outside every group) are scanned as found channels. Off: the map still fills, but only the plan's channels are scanned">Find off-grid signals</button>
+      </div>
+      <div id="recbox"></div>
+      <div id="databox" hidden>
+        <div class="setlabel" title="Heard, the skip list, the program and the activity map are kept here. A folder that already holds them is opened; an empty one gets a copy of these. The old folder is left as it is">Data folder (Heard, skip list, program)</div>
+        <div class="recdir"><input id="datadir" spellcheck="false" title="A folder on this computer; created if it does not exist"><button id="datadirset">Set</button></div>
+      </div>
+      <div class="setlabel">Tuning step (&uarr; &darr; and the mouse wheel on the frequency)</div>
+      <div class="seg seg3" id="tstep"></div>
+      <div class="setlabel">When a signal is found</div>
+      <div class="seg" id="hold"></div>
+      <div class="setrow" title="The s in the choices above"><span>Seconds, <i>s</i></span><input id="holds" type="range" min="1" max="120" step="1"><span class="num" id="holdsv"></span></div>
+    </div>
+  </section>
+</div>
+<div>
+  <section>
+    <div class="tabs">
+      <button class="tab on" data-tab="tab-bands">Bands to scan</button>
+      <button class="tab" data-tab="tab-heard">Heard <span class="small" id="heardcount"></span></button>
+      <button class="tab" data-tab="tab-skip">Skip list <span class="small" id="skipcount"></span></button>
+      <button class="tab" data-tab="tab-prog">Program <span class="small" id="progcount"></span></button>
+      <button class="tab" data-tab="tab-info">Info</button>
+    </div>
+    <div id="tab-bands" class="tabpane">
+      <p class="tools"><span style="flex:1"></span><button id="bandsopen">Expand all</button><button id="bandsfold">Collapse all</button></p>
+      <table id="bands">
+        <thead><tr><th></th><th>Group</th><th>Range (MHz)</th><th>Who uses it</th><th>Mode, step</th><th title="Tuner positions this group adds to a sweep of the other checked groups">Positions added</th><th title="Check to override the master squelch with this group's own">Override master squelch (dB)</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="tab-heard" class="tabpane" hidden>
+      <p class="tools">
+        <label title="Stops the noise squelch or P25 check released before they were heard"><input type="checkbox" id="showrej"> Show checked out</label>
+        <select id="voicefilt" title="Voice: analog speech (the speech classifier; 'possible' from a bursty level alone), digital voice decoded, or digital calls that were encrypted">
+          <option value="">All stops</option><option value="any">Voice, any kind</option>
+          <option value="analog">Analog voice</option><option value="digital">Digital voice</option>
+          <option value="none">No voice</option></select>
+        <select id="heardsort" title="Order within each group: by frequency, or by when it was heard">
+          <option value="f+">Frequency, low to high</option><option value="f-">Frequency, high to low</option>
+          <option value="t-">Newest first</option><option value="t+">Oldest first</option></select>
+        <label data-help="h-heardchan" title="One row per frequency and tone, or access code for a digital channel, with its stops under it: a frequency two users share with different tones or codes shows as two channels. Right-click a channel to add it to the program"><input type="checkbox" id="heardchan"> Group by channel</label>
+        <button id="heardopen">Expand all</button><button id="heardfold">Collapse all</button>
+        <button id="heardexp">Export&hellip;</button><button id="heardimp">Import&hellip;</button>
+        <button id="heardclear" title="Empty the Heard list (asks for a second click)">Clear all</button>
+      </p>
+      <table id="log"><thead><tr><th>Time</th><th title="Click a frequency to add a note; double-click it to tune there and hold">MHz</th><th>Group</th><th>Length</th><th>Peak</th><th>Ended</th><th>Note</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <div id="tab-skip" class="tabpane" hidden>
+      <p class="tools">
+        <input id="addmhz" type="number" min="0.5" max="1300" step="0.0001" placeholder="MHz, e.g. 146.52" style="width:11em">
+        <button id="add">Add</button>
+        <span style="flex:1"></span>
+        <select id="skipsort" title="Order within each group: by frequency, or by when it was added (entries from before 2026-12-21 count as oldest)">
+          <option value="f+">Frequency, low to high</option><option value="f-">Frequency, high to low</option>
+          <option value="t-">Newest first</option><option value="t+">Oldest first</option></select>
+        <button id="skipopen">Expand all</button><button id="skipfold">Collapse all</button>
+        <button id="skipexp">Export&hellip;</button><button id="skipimp">Import&hellip;</button>
+        <button id="skipclear" title="Remove every entry you added, and end every temporary skip. The radio's own clock harmonics and the band plan's skips stay. Asks for a second click">Clear all</button>
+      </p>
+      <h3 class="sub" title="Passed over for a while, by the Skip button or by an automatic check. Radio time: the countdown stops while the radio is off">Temporary <span id="tempcount"></span></h3>
+      <table id="tempskips"><thead><tr><th>MHz</th><th>Group</th><th>Why</th><th>By</th><th>Time left</th><th></th></tr></thead><tbody></tbody></table>
+      <h3 class="sub" title="Never stopped on while Use skip list is lit">Permanent</h3>
+      <table id="lockouts"><tbody></tbody></table>
+    </div>
+    <div id="tab-prog" class="tabpane" hidden>
+      <p class="tools">
+        <input id="pname" spellcheck="false" maxlength="120" title="The program's name; Enter or leaving the box saves it" style="width:18em">
+        <button id="prun" title="On: scan only this program's picks and groups, passing over its skips. Off: scan the groups checked on Bands to scan">Scan this program</button>
+        <span style="flex:1"></span>
+        <button id="pnew" title="Start an empty program (asks first)">New</button>
+        <button id="pload" title="Load a program file; it replaces this one (asks first). The file dialog opens in the data folder">Load&hellip;</button>
+        <input type="file" id="pfile" accept=".json,application/json" hidden>
+        <button id="pexport" title="Save a copy of this program as a file, to keep, share or edit. The save dialog opens in the data folder">Export&hellip;</button>
+      </p>
+      <p class="small" id="pmeta"></p>
+      <textarea id="pnotes" class="noteedit" placeholder="Notes about this program" maxlength="4000" title="Saved when the box is left"></textarea>
+      <p class="tools padd">
+        <input id="paddmhz" inputmode="decimal" placeholder="MHz, e.g. 146.52" style="width:9em" title="The frequency, in MHz">
+        <select id="paddmode" title="Its mode; Auto takes the band plan's">
+          <option value="">Auto</option><option>NFM</option><option>AM</option><option>WFM</option><option>USB</option><option>LSB</option></select>
+        <select id="padddig" title="Its digital mode, when known: dsd-neo starts in that mode alone">
+          <option value="">No digital</option></select>
+        <label title="Analog voice shares the channel with the digital mode, as on a System Fusion repeater in automatic mode"><input type="checkbox" id="paddana"> analog too</label>
+        <input id="paddname" placeholder="name" maxlength="120" style="width:10em">
+        <button id="paddpick" title="Add this frequency to the picks">Add pick</button>
+        <button id="paddskip" title="Add this frequency to the program's skips">Add skip</button>
+      </p>
+      <h3 class="sub" title="Each one is scanned as a channel, in its own mode">Picks <span id="ppickn"></span></h3>
+      <table id="ppicks"><thead><tr><th>MHz</th><th>Name</th><th>Mode</th><th title="Digital mode, when known: dsd-neo starts in that mode alone. Analog too: analog voice shares the channel (System Fusion in automatic mode), and the scanner moves between the two">Digital</th><th title="CTCSS tone it must carry to stop; empty: any">Tone (Hz)</th><th title="Access code it must carry to play: NAC 293 (P25, hex), CC 1 (DMR color code), RAN 12 (NXDN); empty: any">Code</th><th title="Talkgroups whose calls play, separated by commas; empty: every talkgroup. dsd-neo is told too, so a trunked system follows only these">Talkgroups</th><th title="What Heard saw there when it was added">Heard</th><th>Notes</th><th></th></tr></thead><tbody></tbody></table>
+      <h3 class="sub" title="Band-plan groups scanned whole, beside the picks">Groups <span id="pgroupn"></span>
+        <select id="pgroupsel" title="A band-plan group to scan whole"></select>
+        <button id="pgroupadd">Add group</button>
+        <button id="ptake" title="Make the program's groups the ones checked on Bands to scan">Use the checked groups</button></h3>
+      <div id="pgroups" class="small"></div>
+      <h3 class="sub" title="Passed over while the program runs">Skips <span id="pskipn"></span></h3>
+      <table id="pskips"><thead><tr><th>MHz</th><th title="Pass over only this digital mode there; none: any signal">Digital</th><th title="Pass over only this CTCSS tone there; empty: any">Tone (Hz)</th><th title="Pass over only this access code there: NAC 293, CC 1, RAN 12; empty: any">Code</th><th title="Mute only these talkgroups' calls there, separated by commas; the channel still plays">Talkgroups</th><th>Why</th><th></th></tr></thead><tbody></tbody></table>
+      <p class="guide">Right-click a row on Heard or Skip list, or a group on Bands to scan, to add it here. The program is kept as it is edited;
+        Export saves a copy. The file format is in docs/program-format.md.</p>
+    </div>
+    <div id="ctx" class="ctx" hidden></div>
+    <div id="tab-info" class="tabpane info" hidden>
+      <h3>Quick start</h3>
+      <ol>
+        <li>On <b>Bands to scan</b>, check the groups to listen to. The arrow beside HF, VHF,
+          UHF or Broadcast opens the list; the box beside it checks or unchecks the whole
+          category.</li>
+        <li>Press <b>&#9654; Play</b>. The radio comes on and the scan starts upward.</li>
+        <li>When something is found it plays, then the scan carries on. <b>Hold</b> (or the
+          space bar) keeps the one playing; press it again to move on.</li>
+        <li>Something not worth hearing? <b>Skip for 60 s</b> passes over it for now; <b>Add
+          to skip list</b> never stops there again.</li>
+        <li>To go straight to a frequency, click the large frequency display, type it in MHz
+          (146.52) and press Enter.</li>
+      </ol>
+      <p>Everything set here is saved as it is changed, and the next session starts the
+        same way.</p>
+
+      <h3>Using the scanner</h3>
+      <p><b>The buttons.</b> &#9654; Play turns the radio on and &#9632; Stop turns it off.
+        &#9654;&#9654; and &#9664;&#9664; scan up or down and keep going, stopping on each
+        signal for as long as <i>When a signal is found</i> says. &#9654; and &#9664; find the
+        next signal up or down and stay there. A scan starts from the frequency shown.
+        Hold stops the scan
+        and keeps the channel playing now, through any silence; pressing it again, or any scan
+        button, carries on.</p>
+      <p><b>The frequency display</b> reads MHz.kHz.Hz. One click selects the whole number:
+        type a frequency in MHz and press Enter (a "." ends the MHz, so 146.52 and 7.074 type
+        as written). A second click selects the block of three digits under the pointer (the
+        leading thousands digit is its own), a third a single digit. Typed digits fill the
+        selection from its first digit, the underlined one being next, then carry on digit by
+        digit. &larr; and &rarr; move, Enter tunes and Esc cancels. Tuning with the radio
+        stopped turns it on. &uarr; and &darr;, or the mouse
+        wheel over the display, step by the <i>Tuning step</i>, or by the selected digit. Auto
+        follows the channel spacing of the group the frequency is in (5 kHz on 2 m, 12.5 kHz
+        on VHF high band, 25 kHz on airband, 1 kHz on HF phone). A frequency tuned by hand plays
+        in the mode of the group it belongs to, checked or not, and stays until another button
+        is pressed.</p>
+      <p><b>When a signal is found.</b></p>
+      <table class="modes">
+        <tr><th>Mode</th><th>While the signal is on</th><th>After it stops, waits</th>
+          <th>Longest stay</th><th>A 30 s call answered 5 s later<br>(Hang 2 s, s 10 s)</th>
+          <th>Good for</th></tr>
+        <tr><td>Play s seconds<br><span class="small">first-run choice</span></td><td>Stays</td>
+          <td>Stays anyway, until s is up</td><td>s</td><td>Leaves at 10 s, mid-call</td>
+          <td>Touring busy bands; broadcast stations, which never stop</td></tr>
+        <tr><td>Hold until Skip</td><td>Stays</td><td>Stays</td><td>Until a button is pressed</td>
+          <td>Stays</td><td>Listening to one channel</td></tr>
+        <tr><td>Until the signal stops</td><td>Stays</td><td>Hang</td><td>No limit</td>
+          <td>Leaves at 32 s; misses the reply</td><td>The classic scanner; quick answers</td></tr>
+        <tr><td>Until it stops or s seconds</td><td>Stays, up to s</td><td>Hang</td><td>s</td>
+          <td>Leaves at 10 s, mid-call</td><td>Busy bands where one long talker should not hold the
+            scan</td></tr>
+        <tr><td>Until it stops, then s seconds</td><td>Stays</td><td>s</td><td>No limit</td>
+          <td>Hears the reply; leaves 10 s after it ends</td><td>Channels with conversations on
+            them</td></tr>
+      </table>
+      <p>A change applies at once, to the signal playing now. After a stop that ran out of time,
+        the channel waits at least one full sweep before the scanner can stop there again. A
+        signal that never changes (a carrier with nothing on it) is passed over after 10 s and
+        left for a minute.</p>
+      <p><b>Squelch</b> is how strong a signal must be to stop the scan, in dB above the noise.
+        Higher means fewer, stronger stops; lower catches weak stations and more noise. Ten is a
+        good start. A group can have its own level: check <i>Override master squelch</i> on its
+        row. <b>Hang</b> is the wait after a signal stops before moving on, in the two modes in
+        the table that say so.</p>
+      <p><b>The tabs.</b> <i>Bands to scan</i> is the group list as a tree; <i>Positions
+        added</i> is how much a group lengthens each sweep. <i>Heard</i> keeps every stop,
+        filed by category and group, newest first: click a frequency to write a note, or
+        double-click it to tune there with Hold on (Hold off resumes the scan).
+        <span id="h-heardchan"><i>Group by channel</i> adds a row per frequency and tone under
+        each group, with its stops, how many carried voice and the time heard; a frequency
+        shared by two tones shows as two channels. A digital channel groups by its access code
+        instead, the code the decoder read most often: P25 NAC (hex, NAC 293), DMR color
+        code (CC 1), NXDN RAN. Right-click a channel to add it to the program with its tone or
+        code, or for anything there; to exclude just that tone or code; or to skip the whole
+        frequency. On a digital stop, the menu also adds or excludes each talkgroup decoded
+        there.</span>
+        <i>Skip list</i> holds the frequencies never stopped on: click the description to
+        edit it. <i>Program</i> is the scanner program (below). Both have Export and Import, to save a list to a file or merge one in.
+        Expand all and Collapse all open or close every branch.</p>
+      <p id="h-chain"><b>The signal chain.</b> Under Settings, every check a stop meets, grouped
+        by the question it answers, from the most certain to the most a matter of opinion:
+        <i>Should it stop here at all?</i> (the skip list); <i>Is it digital?</i> (the P25
+        check, the noise squelch and the non-P25 digital check, the three that can hand a stop
+        to the decoder, with the Decoder switch at their head and the trunk check under it);
+        <i>Is it a real signal, or junk?</i> (static and steady carrier, backstops for what
+        the noise squelch lets through); and
+        <i>What does it sound like?</i> (speech, music, other sound). Each row shows when it
+        runs. The noise squelch sits with the digital checks because, besides dropping hiss,
+        it is the main way DMR and NXDN reach the decoder: neither quiets an FM receiver, so
+        both read as noise to it. Each check fires on what it finds; the first that fires
+        decides, and each has a switch and a menu for what happens then:</p>
+      <ul>
+        <li><i>Play and classify</i>: keep playing, and write the check's verdict in the stop's
+          Heard entry (<i>classified: ...</i> under Ended). For learning what a check makes of a
+          channel before trusting it to act.</li>
+        <li><i>Pass over</i>: leave the frequency for the check's own time, shown on its row.</li>
+        <li><i>Temporary skip</i>: leave it for the <i>Temporary skip</i> slider's time at that
+          moment; it shows on the Skip list tab with a countdown.</li>
+        <li><i>Add to skip list</i>: leave it for good.</li>
+        <li><i>Try the decoder</i>, where a digital signal may be the cause: hand the stop to
+          dsd-neo. With the Decoder row off, this plays and classifies instead.</li>
+      </ul>
+      <p>The checks are exclude filters: each says what to drop, and everything no check drops
+        plays. <i>Speech</i>, <i>Music</i> and <i>Other sound</i> work the same way, so the
+        scanner stays only on speech with Music and Other sound on. No check applies to a
+        frequency tuned by hand. Checks marked experimental work and are still being tuned.
+        The Controls reference below describes each one.</p>
+      <p><b>The program.</b> Right-click a row on Heard or Skip list to add it to the
+        <i>Program</i> tab: frequencies with their mode and tone, groups to scan whole, and
+        frequencies to pass over. <i>Scan this program</i> scans only those. Export saves it
+        as a file to keep or share; Load opens one.</p>
+      <p><b>Keys.</b> Space: Hold. A digit: start typing a frequency. &uarr; &darr;: step the
+        frequency. None of these act while typing in a box.</p>
+
+      <h3>How it works</h3>
+      <p><b>Listening to 8 MHz at once.</b> The RSPduo is a software-defined radio: it turns a
+        slice of the radio spectrum 8 MHz wide into a stream of numbers, 8 million pairs a
+        second, and this program does the rest. A scan steps the radio across the checked
+        groups one 8 MHz slice at a time, about 17 slices for the default groups, and the whole
+        sweep takes under a second.</p>
+      <p><b>Finding a signal.</b> For each slice the program measures how much energy sits at
+        every channel, the way a graphic equalizer shows bass and treble, in steps about 1 kHz
+        wide. The quietest channels in the slice stand for the background noise. A channel
+        that rises above that background by more than the squelch is a signal. When a strong
+        station also lights up the channels beside it, only the strongest one counts, so one
+        station gives one stop.</p>
+      <p><b>The blind spot.</b> Every radio of this kind has a small spike of its own at the
+        exact center of the slice. The program ignores channels near the center and, on the
+        next sweep, shifts the slices slightly so those channels are measured too. A seek
+        (&#9654; or &#9664;) looks there at once, so it never passes a signal over.</p>
+      <p><b>Modes.</b> Each group is listened to the way its users transmit. <i>FM</i> (narrow
+        FM: two-way radio, ham repeaters) carries the voice as tiny swings in frequency.
+        <i>AM</i> (aircraft, CB, AM broadcast) carries it as swings in strength around a steady
+        carrier; aircraft use it because two pilots talking at once are both heard.
+        <i>Sideband</i> (LSB and USB: ham HF, CB channels 36 to 40) is AM with the carrier and
+        one half removed, which puts all the power into the voice and carries far, but the
+        receiver must be tuned within a few hundred Hz or voices sound high or low.
+        <i>Wide FM</i> is broadcast radio. Ham CW (Morse) and data are played as sideband, so
+        Morse is a tone.</p>
+      <p><b>Telling AM from sideband.</b> Hams use both inside the AM windows of 75, 40 and
+        10 m. AM has a steady carrier with matching sound on both sides of it; sideband has no
+        carrier and sound on one side only. The program looks closely at the channel, about
+        120 Hz at a time, to tell them apart, and plays each in its own mode.</p>
+      <p><b>Noise squelch.</b> A real FM signal makes the receiver go quiet between words: the
+        signal pushes the hiss away. Static and signals too weak to understand do not. The
+        program listens for that hiss above the range of the voice and passes over a channel
+        that is all hiss. Digital signals do not quiet the hiss either, which is why the noise
+        squelch can hand a strong stop to the decoder instead of dropping it.</p>
+      <p id="h-offgrid"><b>Activity map and off-grid signals.</b> Each group has a <i>band
+        plan</i>: the channels its users are expected on, such as 2 m repeaters every 5 kHz or
+        airband every 25 kHz (8.33 kHz in Europe). A scan normally checks only those channels.
+        A signal <i>off the grid</i> is one the plan does not list: a business radio on an
+        offset channel, a simplex frequency between the repeater channels, an older radio
+        that drifts, or a transmitter in a range no checked group covers. A plain channel
+        scan never stops on those.</p>
+      <p>Each look at the spectrum covers the whole width the radio delivers (7 MHz on the
+        RSPduo, 1.6 MHz on an RTL-SDR), far more than the channels being checked. Everything it
+        sees goes into an <i>activity map</i>, kept between runs: for every 2.5 kHz slice, how
+        often it was busy, how strong it got, and when it was last heard. The activity strip
+        under the frequency draws that map for the window the tuner is on.</p>
+      <p>With <i>Find off-grid signals</i> on, a spot busy on at least 3 looks and more than
+        3 kHz from every plan channel (above 30 MHz) becomes a <i>found channel</i>, scanned in
+        its group's mode alongside the plan's channels; Heard lists it as <i>found by the
+        activity map</i>. A spot busy on more than 90% of looks is a steady carrier or the
+        radio's own spur and is left out. Up to 40 are kept, the busiest first, re-read every
+        30 s. Example: in a group whose plan steps 25 kHz from 460.000 MHz, a transmitter
+        on 460.0125 sits 12.5 kHz off every channel; the plan scan never stops there, but the
+        map sees it on each sweep of that window and the scanner starts stopping on it.
+        <code>tools/activity_report.py</code> lists what the map holds.</p>
+      <p><b>P25.</b> Much public safety is now digital. P25 sounds like a harsh buzz on an FM
+        radio: four tones switching 4,800 times a second, at a perfectly steady level. The
+        P25 check recognizes that pattern in half a second; its action decides what then.</p>
+      <p id="h-tone"><b>Tones.</b> Many repeaters and business radios send a low hum, too low to
+        hear through the speaker, that tells their own radios to open (CTCSS, 67 to 254 Hz).
+        Several groups can share one frequency, each with its own tone. When the scanner hears
+        a tone it shows it under the signal level and keeps it in the stop's Heard entry;
+        <i>Group by channel</i> on the Heard tab then lists each frequency once per tone, so a
+        shared frequency shows as two channels. Discovery stops on any tone. To stop only on
+        one user, put that channel in a program: right-click its row in Heard and choose
+        <i>Add ... to program</i>; a pick with a tone stops only when that tone is present, and
+        one frequency can be picked once per tone. Example: 146.940 MHz carries a club
+        repeater on 100.0 Hz and, now and then, a distant one on 123.0 Hz; Heard grouped by
+        channel shows both, and a pick of 146.940 at 100.0 Hz stops only for the club.
+        <i>Exclude ... in program</i> does the opposite: everything there except that tone.</p>
+      <p id="h-progmatch"><b>Programs: picks, skips and which wins.</b> A pick says what to
+        listen to on a frequency, a skip what to pass over. Either can name a tone, a digital
+        mode, an access code (NAC 293 for P25, CC 1 for DMR, RAN 12 for NXDN) or talkgroups;
+        what it leaves empty means any. A stop plays when a pick matches it and no skip does:
+        the skip wins, however specific the pick. A frequency inside a group in the program
+        counts as picked for anything. While the tone or code that decides a stop is still
+        being read (up to 1.5 s for a tone, 3 s for a code) it stays silent. On a digital
+        channel, talkgroups decide each call: a call on a talkgroup the program does not play
+        is muted, and dsd-neo is told the same, so on a trunked system it follows only the
+        talkgroups picked.</p>
+      <p><b>The radio's own signals.</b> The RSPduo's 24 MHz clock leaks out at its multiples
+        (120, 144, 432 MHz and more) as steady carriers that would hold the scan forever. They
+        are on the skip list from the start.</p>
+
+      <h3 id="h-bandwidth">How the radio's bandwidth and sampling are used</h3>
+      <p><b>What the radio delivers.</b> A software-defined radio tunes to a center frequency
+        and delivers everything around it as samples: the RSPduo 8 million a second, covering
+        8 MHz, and an RTL-SDR 2 million, covering 2 MHz. The edges roll off and the exact
+        center carries the radio's own spike, so the scanner uses 3.5 MHz either side of center
+        on the RSPduo (800 kHz on an RTL-SDR) and ignores 150 kHz (50 kHz) around the
+        middle.</p>
+      <p><b>Sweeping.</b> The checked groups are covered by as few of those windows as possible.
+        At each window the scanner discards 10 ms while the tuner settles (50 ms on an
+        RTL-SDR), reads 8 ms of samples, and turns them into a spectrum with bins 977 Hz wide,
+        the same width on every radio so one squelch means the same thing everywhere. Every
+        channel the plan has in the window is measured from that one spectrum at once: a 7 MHz
+        window holds 1,400 channels at 5 kHz, all measured in 8 ms. Alternate sweeps shift each
+        window 400 kHz, so channels hidden by the center spike on one sweep are measured on the
+        next. The same spectrum feeds the activity map.</p>
+      <p><b>Stopping.</b> On a signal, the tuner stays where it is and the scanner cuts the one
+        channel out of the wide stream: it shifts that channel to zero, filters it and keeps
+        250,000 samples a second (1 million for broadcast FM), then demodulates it to audio at
+        25,000 a second. The checks, the tone detector and dsd-neo all work on that one
+        channel. The rest of the window is still being sampled but is not used until the stop
+        ends; the scan resumes from there.</p>
+      <p><b>Why one channel at a time.</b> SDRScannerPy is built around a person listening:
+        one channel plays, and the signal chain decides which channel is worth the listener's
+        time. Its use of the radio's bandwidth is for finding signals fast, not for hearing
+        several at once.</p>
+      <p><b>A different design.</b> A spectrum-surveillance receiver, a different kind of
+        project and not a feature of this one, would use the same wide stream the other way:
+        stay on a wide window (or sweep it slowly), find every active signal in it, and cut
+        out many channels at once with a channelizer (a bank of filters, often a polyphase
+        filter bank), demodulating, decoding and recording each in parallel with no one
+        listening live. Its limits are different: CPU for many demodulators instead of one,
+        disk for continuous recording, and the radio's own bandwidth as a hard ceiling on what
+        it can cover at once, since it stops sweeping. The parts here would carry over: the
+        spectrum and activity map for finding signals, the channel cutter for each one, and
+        the checks as labels on recordings rather than reasons to move on.</p>
+
+      <h3 id="h-controls">Controls reference</h3>
+      <p>Ctrl-click (Cmd-click on a Mac) any control to land on its entry here.</p>
+      <dl class="ref">
+        <dt id="h-vfo">Frequency display</dt>
+        <dd>The frequency now, in MHz. Click and type a frequency, Enter to tune; the wheel or
+          &uarr; &darr; step by the tuning step. A frequency tuned this way overrides the signal
+          chain: no check releases it, whatever its action, and it stays until a scan button is
+          pressed. A P25 signal is still handed to the decoder when the Decoder row is on.
+          <span class="ex">Example: click, type 162.55,
+          Enter: NOAA weather on the 162.550 channel, held until a scan button is pressed.
+          Click twice and the kHz block 850 of 146.850 is selected: type 520 and Enter for
+          146.520.</span></dd>
+        <dt id="h-strip">Activity strip</dt>
+        <dd>The activity map for the tuner's window. Bar height and brightness: the share of
+          looks a slice was busy. Blue: busy in the last minute; gray: earlier. White line: the
+          frequency now. Yellow ticks: found channels. Red ticks: the skip list. Dark band: the
+          blind spot at the center. Point at it for the frequency and figures; click to tune
+          there. <span class="ex">Example: a tall blue bar between two repeater channels is an
+          off-grid signal; with Find off-grid signals on it soon gets a yellow tick.</span></dd>
+        <dt id="h-play">&#9654; Play / &#9632; Stop</dt>
+        <dd>Turns the radio on and starts the scan, or turns it off.</dd>
+        <dt id="h-hold">Hold</dt>
+        <dd>Stops the scan and keeps the channel playing, through silence. Space does the same.
+          Hold overrides the signal chain for the channel it is pressed on: no check releases
+          it, whatever its action, even one still deciding; a check that fires leaves a note in
+          Heard instead. A P25 signal is still handed to the decoder when the Decoder row is on.
+          Hold off carries on scanning. With nothing stopped, Hold pauses the scan where it is.
+          <span class="ex">Example: a net starts on a repeater: Hold, and the scanner stays for
+          the whole net, even if the noise squelch would have passed over a weak check-in.</span></dd>
+        <dt id="h-scan">&#9664;&#9664; &#9654;&#9654; Scan</dt>
+        <dd>Scan down or up and keep going, stopping on each signal as <i>When a signal is
+          found</i> says.</dd>
+        <dt id="h-seek">&#9664; &#9654; Seek</dt>
+        <dd>Find the next signal down or up and stay there, overriding the signal chain: no
+          check releases the stop, whatever its action, as with a frequency typed in the display.
+          The skip list and temporary skips still decide which signal is next, and a P25 signal
+          is still handed to the decoder. Press again for the next one; &#9664;&#9664; &#9654;&#9654;
+          scan with every check applied. <span class="ex">Example: with Other sound set to Pass
+          over, &#9654; stops on a hiss and stays; &#9654;&#9654; would pass it over.</span></dd>
+        <dt id="h-lockout">Add to skip list</dt>
+        <dd>Never stop on the frequency playing now. The Skip list tab holds it, with a
+          description to edit. With the Skip list row off, the entry waits there unused and
+          the frequency is skipped for the slider's time instead.
+          <span class="ex">Example: a data burst on 144.390 MHz every
+          minute.</span></dd>
+        <dt id="h-skip">Skip for ...</dt>
+        <dd>Pass over the frequency playing for the Temporary skip time.</dd>
+        <dt id="h-scanmode">Scan: Discovery or Program</dt>
+        <dd>Discovery scans the groups checked on Bands to scan, plus found channels.
+          Program scans only the Program tab's picks and groups, playing what its picks match
+          and passing over what its skips match (see <i>Programs: picks, skips and which wins</i> above). The
+          signal chain applies to both.</dd>
+        <dt id="h-volume">Volume</dt>
+        <dd>The page's playback level; the radio is not changed.</dd>
+        <dt id="h-squelch">Master squelch</dt>
+        <dd>How far above the noise, in dB, a signal must rise to stop the scan. <span
+          class="ex">Example: 10 dB is a good start; 6 dB catches weak repeaters and more
+          noise; 15 dB only strong locals.</span> A group can override it on Bands to scan.</dd>
+        <dt id="h-hang">Hang</dt>
+        <dd>How long to wait after a signal drops before moving on, so a reply is heard.
+          <span class="ex">Example: 2 s for quick exchanges; 5 s for a slow net.</span></dd>
+        <dt id="h-skipmin">Temporary skip</dt>
+        <dd>How long the Skip button, and any check set to Temporary skip, passes over a
+          frequency: 1 minute to 2 hours. A check takes the time set when it fires; changing
+          the slider later does not change skips already running.</dd>
+        <dt id="h-skipcount">Count down while the radio runs / always</dt>
+        <dd>While the radio runs (the default): a temporary skip counts down only while the
+          scanner is on, so a 30 minute skip means 30 minutes of scanning. Always: it counts
+          down by the clock, radio on or off. <span class="ex">Example: skip a noisy channel for
+          an hour before lunch; with Always it is back after lunch, with While the radio runs
+          it still has its hour left.</span></dd>
+        <dt id="h-chain-skiplist">Skip list (signal chain)</dt>
+        <dd>On: the Skip list tab's frequencies are never stopped on. Off: the list is ignored
+          for now, without deleting it.</dd>
+        <dt id="h-chain-decoder">Decoder</dt>
+        <dd>dsd-neo, for digital voice that is not encrypted. Not a check of its own: the switch
+          for where the P25 check, the noise squelch and the non-P25 digital check send a stop
+          when set to Try the decoder, and for program picks with a digital mode. Off: checks set to Try the
+          decoder play and classify instead, and program picks with a digital mode play as
+          analog.</dd>
+        <dt id="h-chain-p25">P25 check</dt>
+        <dd>Recognizes P25 Phase 1 (and System Fusion's C4FM) in the first half second. <i>Try
+          the decoder</i> plays clear P25 voice and follows a trunked system; <i>Pass over</i>
+          leaves it 10 minutes. <span class="ex">Example: without dsd-neo, Pass over keeps the
+          scan off control channels, which transmit without pause.</span></dd>
+        <dt id="h-chain-noise">Noise squelch</dt>
+        <dd>Releases a narrow FM channel whose audio is only hiss, in its first half second,
+          before it plays. <i>Try the decoder</i> gives a strong one to dsd-neo for 3 s first,
+          because a digital signal reads as noise to this check. <span class="ex">Example: on a
+          busy 440 band, Pass over drops interference bursts; Try the decoder also catches DMR
+          repeaters the P25 check does not know.</span></dd>
+        <dt id="h-chain-digital">Non-P25 digital</dt>
+        <dd>A steady digital buzz that is not P25, most likely NXDN or DMR. <i>Try the
+          decoder</i> hands it to dsd-neo.</dd>
+        <dt id="h-chain-trunk">Trunked control channel</dt>
+        <dd>Runs inside the decoder, once dsd-neo reports that a stop is a trunked system's
+          control channel: data all the time, voice only when a call is granted on another
+          channel. Pass over leaves it 5 min, Temporary skip the slider's time, Add to skip
+          list for good; Follow its calls stays and follows each call. <span class="ex">Example:
+          for an overnight run, set it to Temporary skip with the slider at 30 min, and the
+          radio spends its time on the rest of the band instead of on system data.</span></dd>
+        <dt id="h-chain-static">Static</dt>
+        <dd>Audio flat and steady like hiss. Holds the audio back 2 s while it decides; Add to
+          skip list waits for 3 in a row.</dd>
+        <dt id="h-chain-carrier">Steady carrier</dt>
+        <dd>A signal up for 10 s with no audio on it: a clock harmonic, a stuck transmitter, a
+          nearby device.</dd>
+        <dt id="h-chain-speech">Speech</dt>
+        <dd>Fires when YAMNet, a sound classifier, hears someone talking (about 1 s in, once the checks before it have passed, then
+          3 windows in a row of speech). <span class="ex">Example: set to Play and classify for
+          an evening, then read Heard to see which channels it called speech.</span></dd>
+        <dt id="h-chain-music">Music</dt>
+        <dd>Fires on music. <span class="ex">Example: Pass over keeps the scan off a repeater
+          relaying a broadcast station.</span></dd>
+        <dt id="h-chain-other">Other sound</dt>
+        <dd>Fires on what is neither speech nor music: tones, sirens, data, hiss. <span
+          class="ex">Example: Pass over with Music on too: the scanner stays only on
+          speech.</span></dd>
+        <dt id="h-offgrid-btn">Find off-grid signals</dt>
+        <dd>See Activity map and off-grid signals above.</dd>
+        <dt id="h-rec">Record held audio</dt>
+        <dd>Saves each stop's audio as a WAV, with the classifier's scores, in the recordings
+          folder.</dd>
+        <dt id="h-recdir">Recordings folder</dt>
+        <dd>Where held audio and decoded digital calls are saved; created if missing.</dd>
+        <dt id="h-datadir">Data folder</dt>
+        <dd>Where Heard, the skip list, the program and the activity map are kept. Load and
+          Export on the Program tab open there.</dd>
+        <dt id="h-tstep">Tuning step</dt>
+        <dd>The step for &uarr; &darr; and the wheel. Auto follows the group's channel
+          spacing.</dd>
+        <dt id="h-holdmode">When a signal is found</dt>
+        <dd>How long a stop lasts: see the table under Using the scanner.</dd>
+        <dt id="h-holds">Seconds, s</dt>
+        <dd>The <i>s</i> in the choices of When a signal is found.</dd>
+      </dl>
+    </div>
+  </section>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// Show script errors where they can be seen, next to the connection state.
+window.onerror = (msg, src, line) => { $("conn").textContent = `page error: ${msg} (line ${line})`; };
+let ws, S = {bands: [], enabled: [], audio_rate: 25000};
+let actx = null, gain = null, nextT = 0;
+
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+// A number padded with figure spaces (same width as a digit) to `width`.
+function num(v, width) { return `<span class="num">${esc(String(v).padStart(width, "\u2007"))}</span>`; }
+function mhz(f) { return (f / 1e6).toFixed(4); }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// ---- Trees: HF, VHF and UHF, then group --------------------------------------
+// The Bands, Skip list and Heard tabs share this. Folded nodes are kept per
+// tab in localStorage, so the tree opens as it was left.
+const CAT_OTHER = "other";
+function catName(id) {
+  const c = (S.cats || []).find(x => x.id === id);
+  return c ? c.name : "Other";
+}
+function bandById(id) { return (S.bands || []).find(b => b.id === id); }
+function folded(tree) {
+  try { return new Set(JSON.parse(localStorage.getItem("fold-" + tree) || "[]")); }
+  catch (e) { return new Set(); }
+}
+function setFolded(tree, set) { localStorage.setItem("fold-" + tree, JSON.stringify([...set])); }
+function toggleFold(tree, key, redraw) {
+  const f = folded(tree);
+  f.has(key) ? f.delete(key) : f.add(key);
+  setFolded(tree, f);
+  redraw();
+}
+function foldAll(tree, keys, fold, redraw) { setFolded(tree, fold ? new Set(keys) : new Set()); redraw(); }
+// items -> [{cat, groups: [{band, key, items}]}], categories in order, groups
+// by frequency, items in the order given.
+function treeOf(items, bandIdOf) {
+  const order = new Map((S.bands || []).map((b, i) => [b.id, i]));
+  const cats = new Map();
+  for (const it of items) {
+    const b = bandById(bandIdOf(it));
+    const cat = b ? b.cat : CAT_OTHER, key = "g:" + (b ? b.id : "");
+    if (!cats.has(cat)) cats.set(cat, new Map());
+    const g = cats.get(cat);
+    if (!g.has(key)) g.set(key, {band: b, key, items: []});
+    g.get(key).items.push(it);
+  }
+  const rank = x => x.band ? order.get(x.band.id) : 1e9;
+  return (S.cats || []).map(c => c.id).concat([CAT_OTHER]).filter(c => cats.has(c))
+    .map(c => ({cat: c, groups: [...cats.get(c).values()].sort((x, y) => rank(x) - rank(y))}));
+}
+// A header row for a category (depth 0) or a group (depth 1).
+function nodeRow(tree, key, depth, label, extra, ncols, fold, redraw) {
+  const tr = document.createElement("tr");
+  tr.className = "node d" + depth;
+  tr.innerHTML = `<td colspan="${ncols}"><span class="twisty">${fold.has(key) ? "\u25B8" : "\u25BE"}</span>` +
+    `<b>${esc(label)}</b> <span class="small">${extra}</span></td>`;
+  tr.onclick = () => toggleFold(tree, key, redraw);
+  return tr;
+}
+// Category and group headers, then leaf rows from makeRow, for a tree tab.
+// The Sort menus: by frequency or by time, either way round; ties keep
+// the other order. The grouping (category, then group) is unchanged.
+function sorted(items, how, freq, time) {
+  const d = how[1] === "-" ? -1 : 1;
+  const k = how[0] === "f" ? [freq, time] : [time, freq];
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return [...items].sort((a, b) => d * (cmp(k[0](a), k[0](b)) || cmp(k[1](a), k[1](b))));
+}
+function drawTree(tb, tree, items, bandIdOf, ncols, makeRow, redraw, chan) {
+  const fold = folded(tree), frag = document.createDocumentFragment();
+  const open = chan ? chanOpen(tree) : null;
+  for (const {cat, groups} of treeOf(items, bandIdOf)) {
+    const ck = "c:" + cat, n = groups.reduce((a, g) => a + g.items.length, 0);
+    frag.appendChild(nodeRow(tree, ck, 0, catName(cat), `${n}`, ncols, fold, redraw));
+    if (fold.has(ck)) continue;
+    for (const g of groups) {
+      frag.appendChild(nodeRow(tree, g.key, 1, g.band ? g.band.group : "Outside the band list",
+                               `${g.items.length}`, ncols, fold, redraw));
+      if (fold.has(g.key)) continue;
+      if (!chan) {
+        for (const it of g.items) { const tr = makeRow(it); tr.classList.add("leaf"); frag.appendChild(tr); }
+        continue;
+      }
+      // Channels: one node per (frequency, tone), in the order their stops
+      // come (the sort's order), folded until opened.
+      for (const c of channelsOf(g.items, g.key, chan)) {
+        frag.appendChild(chanRow(tree, c, ncols, open, redraw));
+        if (!open.has(c.key)) continue;
+        for (const it of c.items) { const tr = makeRow(it); tr.classList.add("leaf", "chanleaf"); frag.appendChild(tr); }
+      }
+    }
+  }
+  tb.innerHTML = "";
+  tb.appendChild(frag);
+}
+// Channel nodes start folded, so their open ones are what is kept.
+function chanOpen(tree) {
+  try { return new Set(JSON.parse(localStorage.getItem("open-" + tree) || "[]")); }
+  catch (e) { return new Set(); }
+}
+function setChanOpen(tree, set) { localStorage.setItem("open-" + tree, JSON.stringify([...set])); }
+function channelsOf(items, gkey, chan) {
+  const m = new Map();
+  for (const it of items) {
+    const {hz, tone, code} = chan(it),
+          key = `x:${gkey}:${hz}:${tone == null ? "-" : tone.toFixed(1)}:${code || "-"}`;
+    if (!m.has(key)) m.set(key, {key, hz, tone, code, items: []});
+    m.get(key).items.push(it);
+  }
+  return [...m.values()];
+}
+// A channel's row: the frequency and tone, then its stops summed up.
+function chanRow(tree, c, ncols, open, redraw) {
+  const its = c.items, n = its.length;
+  const latest = its.reduce((a, h) => ((h.utc || "") > (a.utc || "") ? h : a), its[0]);
+  const voice = its.filter(h => ["analog", "digital", "possible"].includes(voiceType(h))).length;
+  const secs = its.reduce((a, h) => a + (h.seconds || 0), 0);
+  const allDig = its.every(h => h.digital);
+  const tone = c.tone != null ? `${c.tone.toFixed(1)} Hz` : c.code ? c.code : (allDig ? "digital" : "no tone");
+  const dur = secs >= 60 ? `${Math.floor(secs / 60)} m ${Math.round(secs % 60)} s` : `${Math.round(secs)} s`;
+  const tr = document.createElement("tr");
+  tr.className = "node d2 chan";
+  tr.dataset.hz = c.hz; tr.dataset.chan = "1"; tr.dataset.from = "heard";
+  tr.dataset.tone = c.tone != null ? c.tone : "";
+  tr.dataset.code = c.code || "";
+  tr.title = "Click to show or hide its stops; right-click to add this channel to the program";
+  tr.innerHTML = `<td colspan="${ncols}"><span class="twisty">${open.has(c.key) ? "\u25BE" : "\u25B8"}</span>` +
+    `<b>${mhz(c.hz)} \u00b7 ${esc(tone)}</b> <span class="small">${n} stop${n === 1 ? "" : "s"} \u00b7 last ${heardTime(latest)}` +
+    ` \u00b7 ${voice} voice \u00b7 ${dur}</span></td>`;
+  tr.onclick = () => {
+    const o = chanOpen(tree);
+    o.has(c.key) ? o.delete(c.key) : o.add(c.key);
+    setChanOpen(tree, o); redraw();
+  };
+  return tr;
+}
+const heardChan = h => ({hz: h.f, tone: typeof h.tone === "number" ? h.tone : null, code: accessText(h.access)});
+// A digital channel's access code (dsd-neo): NAC in hex, as on the air;
+// color code and RAN in decimal. Same as the scanner's access_text.
+// Where dsd-neo reported it: its API (documented; during a call only),
+// its log (every synced frame; a format that can change between
+// versions), or both. An entry from before sources were kept shows none.
+function accessSrc(a) {
+  return a && Array.isArray(a.sources) ? a.sources.filter(x => x === "api" || x === "log").join("+") : "";
+}
+function accessTip(h) {
+  const src = accessSrc(h.access);
+  return "The access code dsd-neo read most often on this stop" +
+    (src === "api" ? ", from its API (during a call)" : src === "log" ? ", from its log (no call needed)" :
+     src === "api+log" ? ", from its API and its log" : "") +
+    (h.accesses && h.accesses.length > 1 ? "; also " + h.accesses.slice(1).map(accessText).join(", ") : "");
+}
+function accessText(a) {
+  if (!a || typeof a.kind !== "string" || typeof a.value !== "number") return "";
+  return a.kind === "NAC" ? `NAC ${a.value.toString(16).toUpperCase().padStart(3, "0")}` : `${a.kind} ${a.value}`;
+}
+// Every node key a list would draw, for Expand all / Collapse all.
+function treeKeys(items, bandIdOf) {
+  const keys = [];
+  for (const {cat, groups} of treeOf(items, bandIdOf)) { keys.push("c:" + cat); for (const g of groups) keys.push(g.key); }
+  return keys;
+}
+
+function setBands(ids) { send({cmd: "bands", ids: [...new Set(ids)]}); }
+function drawBands() {
+  const tb = $("bands").tBodies[0];
+  tb.innerHTML = "";
+  const fold = folded("bands");
+  for (const c of S.cats || []) {
+    const kids = S.bands.filter(b => b.cat === c.id);
+    if (!kids.length) continue;
+    const on = kids.filter(b => S.enabled.includes(b.id)).length;
+    const lo = Math.min(...kids.map(b => b.lo)), hi = Math.max(...kids.map(b => b.hi));
+    const tr = document.createElement("tr");
+    tr.className = "node d0 cat";
+    tr.innerHTML = `<td class="tw"><span class="twisty">${fold.has("c:" + c.id) ? "\u25B8" : "\u25BE"}</span><input type="checkbox" class="catbox" title="Check or uncheck every group in ${esc(c.name)}"></td>
+      <td colspan="6"><b>${esc(c.name)}</b>
+      <span class="small">${lo} to ${hi} MHz &middot; ${on} of ${kids.length} groups checked</span></td>`;
+    const box = tr.querySelector("input");
+    box.checked = on === kids.length;
+    box.indeterminate = on > 0 && on < kids.length;
+    box.onclick = e => e.stopPropagation();
+    box.onchange = () => {
+      const ids = kids.map(b => b.id);
+      setBands(on === kids.length ? S.enabled.filter(i => !ids.includes(i)) : S.enabled.concat(ids));
+    };
+    tr.onclick = () => toggleFold("bands", "c:" + c.id, drawBands);
+    tb.appendChild(tr);
+    for (const b of kids) drawBandRow(tb, b, fold.has("c:" + c.id));
+  }
+  syncBandSquelch();
+}
+function drawBandRow(tb, b, hidden) {
+  {
+    const on = S.enabled.includes(b.id);
+    const tr = document.createElement("tr");
+    tr.id = "band-" + b.id;
+    const reach = b.reach !== false;          // this radio tunes it
+    tr.className = (on && reach ? "" : "off") + " leaf";
+    tr.hidden = hidden;
+    tr.innerHTML = `<td><input type="checkbox" class="scan" ${on ? "checked" : ""} ${reach ? "" : "disabled"}></td>
+      <td><b>${esc(b.group)}</b><div class="small">${reach ? esc(b.tuner) : "outside this radio's range"}</div></td>
+      <td class="range">${esc(b.range)}${b.excludes.length ? `<div class="small excl">excludes ${esc(b.excludes.join(", "))}</div>` : ""}${
+        (b.overlays || []).length ? `<div class="small excl">part rescanned by ${esc(b.overlays.join(", "))}</div>` : ""}${
+        (b.overlay_of || []).length ? `<div class="small excl">rescans part of ${esc(b.overlay_of.join(", "))}</div>` : ""}</td>
+      <td>${esc(b.who)}${b.notes ? `<div class="notes">${esc(b.notes)}</div>` : ""}</td>
+      <td class="mode">${esc(b.mode)}<div class="small">${esc(b.step)}</div></td>
+      <td class="range pos">${S.added && S.added[b.id] != null ? S.added[b.id] : b.windows}</td>
+      <td class="sq"><input type="checkbox" class="own" title="Override the master squelch for this group">
+        <input type="number" class="sqdb" min="0" max="60" step="1"></td>`;
+    tr.querySelector("input.scan").onchange = e =>
+      setBands(e.target.checked ? S.enabled.concat([b.id]) : S.enabled.filter(i => i !== b.id));
+    const own = tr.querySelector("input.own"), db = tr.querySelector("input.sqdb");
+    own.onchange = () => {
+      send({cmd: "band_squelch", id: b.id, db: own.checked ? (+db.value || S.squelch) : null});
+    };
+    db.oninput = () => { if (own.checked && db.value !== "") send({cmd: "band_squelch", id: b.id, db: +db.value}); };
+    tb.appendChild(tr);
+  }
+}
+// Own-squelch boxes follow the server, except the one being typed in.
+function syncBandSquelch() {
+  const bsq = S.band_squelch || {};
+  for (const b of S.bands) {
+    const row = $("band-" + b.id); if (!row) continue;
+    const own = row.querySelector("input.own"), db = row.querySelector("input.sqdb");
+    const has = b.id in bsq;
+    own.checked = has;
+    db.disabled = !has;
+    if (document.activeElement !== db) db.value = has ? bsq[b.id] : S.squelch;
+  }
+}
+
+function drawLockouts() {
+  drawSkipCount();
+  drawTree($("lockouts").tBodies[0], "skip", sorted(S.lockouts || [], $("skipsort").value, lo => lo.mhz * 1e6, lo => lo.added || ""),
+           lo => lo.band, 4, lockoutRow, drawLockouts);
+}
+const BY = {you: ["you", "Added by you"], auto: ["automatic", "Skipped by a check or setting, not by you"],
+            builtin: ["built in", "Part of the program: the radio's own clock harmonics and the band plan's skips"],
+            import: ["imported", "From an imported file, or an older list"]};
+function byBadge(by) {
+  const [t, title] = BY[by] || BY.import;
+  return `<span class="by by-${by in BY ? by : "import"}" title="${title}">${t}</span>`;
+}
+function fmtLeft(s) {
+  s = Math.max(0, Math.round(s));
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+  if (s >= 60) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+  return `${s} s`;
+}
+// Temporary skips: redrawn once a second, counting down from the last status
+// while the radio runs (skips are timed in radio time).
+function drawTemp() {
+  const t = S.temp_skips || [], tb = $("tempskips").tBodies[0];
+  const gone = S.powered ? (Date.now() - (S.temp_t || Date.now())) / 1000 : 0;
+  $("tempcount").textContent = `(${t.length})`;
+  const rows = t.map(k => ({...k, left: k.left - gone})).filter(k => k.left > 0);
+  tb.innerHTML = rows.length ? "" : `<tr><td colspan="6" class="small">none${S.powered ? "" : "; the countdown stops while the radio is off"}</td></tr>`;
+  for (const k of rows) {
+    const b = bandById(k.band), tr = document.createElement("tr");
+    tr.innerHTML = `<td>${k.mhz.toFixed(4)}</td><td>${esc(b ? b.group : "")}</td><td class="small">${esc(k.why)}</td>
+      <td>${byBadge(k.by)}</td><td>${fmtLeft(k.left)}</td><td><button title="Stop passing over it now">End now</button></td>`;
+    tr.querySelector("button").onclick = () => send({cmd: "skip_end", mhz: k.mhz});
+    tb.appendChild(tr);
+  }
+  drawSkipCount();
+}
+setInterval(drawTemp, 1000);
+function lockoutRow(lo) {
+  {
+    const tr = document.createElement("tr");
+    tr.dataset.hz = Math.round(lo.mhz * 1e6); tr.dataset.from = "skip";
+    tr.innerHTML = `<td>${lo.mhz.toFixed(4)}</td><td class="notecell" title="Click to edit"></td><td>${byBadge(lo.by)}</td><td><button>Remove</button></td>`;
+    const td = tr.children[1];
+    // The text shown is the note, or the reason the entry was made until a
+    // note is written; the editor opens with that text. A note that
+    // differs from the reason keeps the reason beneath it.
+    const draw = () => drawNote(td, lo.note || lo.why, lo.note && lo.why && lo.note !== lo.why ? lo.why : "");
+    draw();
+    td.onclick = () => editNote(td, lo.note || lo.why || "",
+                                note => send({cmd: "lockout_note", mhz: lo.mhz, note}), draw);
+    tr.querySelector("button").onclick = () => send({cmd: "unlockout", mhz: lo.mhz});
+    return tr;
+  }
+}
+function drawNote(td, note, sub) {
+  td.innerHTML = (note ? `<div>${esc(note)}</div>` : "") +
+    (sub ? `<div class="small">${esc(sub)}</div>` : "") +
+    (!note && !sub ? `<span class="small">add a note</span>` : "");
+}
+// An inline editor: Enter or leaving the box saves, Escape cancels.
+function editNote(td, text, save, redraw) {
+  if (td.querySelector("textarea")) return;
+  td.innerHTML = "";
+  // A text area, so a long note wraps while it is written; Enter still saves.
+  const box = document.createElement("textarea");
+  box.className = "noteedit"; box.maxLength = 500; box.value = text; box.rows = 2;
+  td.appendChild(box); box.focus();
+  let done = false;
+  const finish = ok => {
+    if (done) return; done = true;
+    if (ok && box.value !== text) save(box.value.trim()); else redraw();
+  };
+  box.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); finish(true); } if (e.key === "Escape") finish(false); };
+  box.onblur = () => finish(true);
+  box.onclick = e => e.stopPropagation();
+}
+// ---- Signal chain ----------------------------------------------------------
+// The checks, grouped by the question each answers about a stop, from the
+// cheapest and most certain (a frequency, a modulation signature) to the
+// slowest and most subjective (a classifier's opinion). Within a group, rows
+// run in time order; across groups the order is conceptual, and each row
+// shows when it runs. The first check that fires decides what happens: pass
+// over the frequency for a while, put it on the skip list, or hand it to the
+// digital decoder. The Decoder row heads the group whose checks hand over
+// to it. Built once from the state message; status messages keep it current.
+const ACT_LABEL = {play: "Play and classify", pass: "Pass over", temp: "Temporary skip",
+                   list: "Add to skip list", decode: "Try the decoder"};
+// pass: how long Pass over leaves the frequency.
+const CHAIN = [
+  {head: "Should it stop here at all?"},
+  {k: "skiplist", name: "Skip list", when: "before the radio stops",
+   help: "Skip list: the frequencies on the Skip list tab, put there by hand or by a check, are never stopped on. On: the list applies. Off: the list is ignored for now, without deleting it; temporary skips still apply"},
+  {head: "Is it digital?", sub: "checks that can hand a stop to the decoder"},
+  {k: "decoder", name: "Decoder", when: "where Try the decoder sends a stop",
+   help: "Decoder: dsd-neo, for P25, DMR, NXDN, D-STAR, System Fusion, dPMR and M17 voice that is not encrypted. Every check set to Try the decoder hands to it, and so does a program pick with a digital mode. Off: those checks play and classify instead, and picks play as analog"},
+  {k: "p25", name: "P25 check", when: "narrow FM, first 0.5 s", pass: "10 min",
+   help: "P25 check: recognizes P25 Phase 1, the digital radio of much public safety: four tones switching 4,800 times a second at a perfectly steady level. System Fusion's C4FM looks the same to it. Try the decoder plays P25 voice that is not encrypted and follows a trunked system's calls"},
+  {k: "noise", name: "Noise squelch", when: "narrow FM, first 0.5 s", pass: "1 min, doubling each time to 30 min",
+   help: "Noise squelch: a voice signal on FM quiets the hiss above the voice; an empty channel opened by interference does not. This check listens for that hiss in the first half second and releases a channel that is only noise, before it plays. Digital signals (DMR, NXDN, P25) never quiet it either, so Try the decoder gives a strong noise-like stop to dsd-neo for 3 s: a digital sync decodes it, and none releases it as noise"},
+  {k: "digital", name: "Non-P25 digital", x: true, when: "2 s", pass: "10 min",
+   help: "Non-P25 digital: a steady, loud digital buzz that is not P25: NXDN or DMR, most likely. Try the decoder hands it to dsd-neo, which tries every digital mode"},
+  {k: "trunk", under: true, name: "Trunked control channel", when: "once dsd-neo reads a control channel", pass: "5 min",
+   labels: {play: "Follow its calls"},
+   help: "Trunked control channel: a trunked system's control channel sends data all the time and voice only when it grants a call on another channel, so a stop there can sit for minutes with nothing to hear. Over a 10-hour run, control channels took half the radio's time and 18 of 1,548 stops on them followed a call. Pass over leaves it 5 min; Temporary skip, the slider's time (set it to 30 min for a long run); Add to skip list, for good. Follow its calls: stay and follow each call to its voice channel. Never on a frequency tuned by hand, a program pick with a digital mode, or during Hold; a call already playing finishes first"},
+  {head: "Is it a real signal, or junk?", sub: "backstops for what the noise squelch lets through"},
+  {k: "static", name: "Static", x: true, when: "2 s", pass: "30 min",
+   help: "Static: audio that is flat and steady like hiss, with no voice in it. Its audio is held back while the check decides. Add to skip list waits for 3 in a row, so one bad moment does not list a channel"},
+  {k: "carrier", name: "Steady carrier", when: "10 s", pass: "1 min",
+   help: "Steady carrier: a signal that stays up 10 s with no audio on it, such as a radio's own clock harmonic, a stuck transmitter or a nearby device"},
+  {head: "What does it sound like?", sub: "a classifier's opinion: try Play and classify first"},
+  {k: "speech", name: "Speech", x: true, sound: true, when: "about 1 s, once the checks above pass (YAMNet)", pass: "30 s",
+   help: "Speech: YAMNet, a sound classifier, hears someone talking. Fires on speech, like every check: on with Pass over, the scanner passes over talk. Off, speech plays"},
+  {k: "music", name: "Music", x: true, sound: true, when: "about 1 s, once the checks above pass (YAMNet)", pass: "30 s",
+   help: "Music: YAMNet hears music. Fires on music: on with Pass over, the scanner passes over broadcast-like audio, music on hold, a repeater relaying a station. Off, music plays"},
+  {k: "other", name: "Other sound", x: true, sound: true, when: "about 1 s, once the checks above pass (YAMNet)", pass: "30 s",
+   help: "Other sound: YAMNet hears neither speech nor music: tones, sirens, data bursts, synthesizer sounds, hiss. On with Pass over, the scanner stays only on speech and music"},
+];
+const actLabel = (c, a) => (c.labels && c.labels[a]) || ACT_LABEL[a];
+const ACT_HELP = c => "What happens when it fires. " + (c.labels && c.labels.play ? `${c.labels.play}: stay, and note it in Heard. ` : "Play and classify: keep playing, and note it in Heard. ") +
+  `Pass over: leave the frequency ${c.pass || "for a while"}. Temporary skip: leave it for the Temporary skip slider's time. ` +
+  "Add to skip list: leave it for good" + ((CH && (CH.acts[c.k] || []).includes("decode")) ? ". Try the decoder: hand it to dsd-neo" : "");
+let CH = null;
+function buildChain(m) {
+  if (CH) return;
+  CH = {acts: m.check_actions || {}, classifier: !!m.classifier, digital: !!(m.digital && m.digital.available),
+        checks: !!m.signal_checks, ctcss: m.ctcss || []};
+  const rows = CHAIN.map(c => {
+    if (c.head) return `<div class="chkhead">${esc(c.head)}${c.sub ? ` <span class="small">· ${esc(c.sub)}</span>` : ""}</div>`;
+    const acts = CH.acts[c.k] || [];
+    const na = (c.sound && !CH.classifier) || ((c.k === "static" || c.k === "digital") && !CH.checks)
+      || ((c.k === "decoder" || c.k === "trunk") && !CH.digital);
+    let ctl = "", sub = "";
+    if (!na)
+      ctl = `<button class="tog" title="${esc(c.help)}">${esc(c.name)}</button>`;
+    else ctl = `<span>${esc(c.name)}</span>`;
+    const sel = acts.length && !na ? `<select title="${esc(ACT_HELP(c))}">${acts.map(a =>
+      `<option value="${a}">${actLabel(c, a)}</option>`).join("")}</select>` : "<span></span>";
+    const why = !na ? "" : c.sound ? " · needs the model: run tools/fetch_yamnet.sh"
+      : (c.k === "decoder" || c.k === "trunk") ? " · not installed: run tools/fetch_dsd_neo.sh" : " · not offered";
+    return `<div class="chk${na ? " na" : ""}${c.under ? " under" : ""}" data-k="${c.k}" data-help="h-chain-${c.k}" title="${esc(c.help)}">
+      <div class="nm">${ctl}${c.x ? '<span class="badge" title="Works, still being tuned">experimental</span>' : ""}</div>${sel}
+      <div class="when">${esc(c.when)}${c.pass ? " · Pass over: " + esc(c.pass) : ""}${why}</div>${sub}</div>`;
+  });
+  $("chain").innerHTML = rows.join("");
+  $("chain").querySelectorAll(".chk").forEach(row => {
+    const k = row.dataset.k, tog = row.querySelector("button.tog"), sel = row.querySelector("select");
+    if (tog) tog.onclick = () => send({cmd: "check", name: k, on: !tog.classList.contains("on")});
+    if (sel) sel.onchange = () => send({cmd: "check", name: k, action: sel.value});
+  });
+  // Recording: held audio (YAMNet's recorder) and decoded digital calls.
+  if (CH.classifier || CH.digital) {
+    $("recbox").innerHTML = (CH.classifier ? `
+      <div class="seg" style="margin-top:6px"><button id="xrec" data-help="h-rec">Record held audio</button></div>` : "") + `
+      <div class="setlabel">Recordings folder${CH.digital ? " (decoded digital calls go in its digital/ folder)" : ""}</div>
+      <div class="recdir" data-help="h-recdir"><input id="xrecdir" spellcheck="false" title="A folder on this computer; created if it does not exist. Takes effect from the next stop"><button id="xrecdirset">Set</button></div>`;
+    if ($("xrec")) $("xrec").onclick = () => send({cmd: "record", on: !$("xrec").classList.contains("on")});
+    const setDir = () => { const p = $("xrecdir").value.trim(); if (p) send({cmd: "recordings_dir", path: p}); $("xrecdir").blur(); };
+    $("xrecdirset").onclick = setDir;
+    $("xrecdir").onkeydown = ev => { if (ev.key === "Enter") setDir(); };
+  }
+  if (CH.classifier) {
+    const row = document.createElement("div");
+    row.className = "line small"; row.id = "xclass";
+    document.querySelector(".readout").appendChild(row);
+    if (m.experimental) drawExperimental(m.experimental);
+  }
+  drawChain(m);
+}
+function drawChain(m) {
+  if (!CH) return;
+  const on = {skiplist: m.use_skips, noise: m.noise_squelch, carrier: m.carrier_check, decoder: m.decoder, trunk: m.trunk_check,
+              p25: m.p25_skip == null ? null : !!(m.p25_skip || m.digital_on || (m.type === "state" && m.digital && m.digital.on))};
+  if (m.signal_checks) { on.static = m.signal_checks.static; on.digital = m.signal_checks.digital; }
+  if (m.sound_checks) Object.assign(on, m.sound_checks);
+  $("chain").querySelectorAll(".chk").forEach(row => {
+    const k = row.dataset.k, tog = row.querySelector("button.tog"), sel = row.querySelector("select");
+    if (tog && on[k] != null) tog.classList.toggle("on", !!on[k]);
+    if (sel && m.actions && m.actions[k] && document.activeElement !== sel) sel.value = m.actions[k];
+    // With the decoder off, Try the decoder plays and classifies.
+    if (sel) for (const o of sel.options) if (o.value === "decode")
+      o.textContent = m.decoder === false || !CH.digital ? "Try the decoder (off: plays)" : ACT_LABEL.decode;
+  });
+  if (m.skip_count) document.querySelectorAll("#skipclock button").forEach(b => b.classList.toggle("on", b.dataset.m === m.skip_count));
+}
+function drawDigital(m) {
+  const g = m.mode === "locked" && m.digital;
+  if (!g) { $("digline").textContent = ""; return; }
+  const c = (g.calls || [])[0];
+  let t = `digital${g.system ? " \u00b7 " + g.system : ""}`;
+  if (c) t += ` \u00b7 ${c.name || (c.talkgroup ? "TG " + c.talkgroup : "call")}` +
+    (c.source ? ` from ${c.source_label || c.source}` : "") + (c.encrypted ? " (encrypted)" : "");
+  else t += g.running ? " \u00b7 no call" : " \u00b7 starting dsd-neo";
+  if (m.f !== g.home) t += ` \u00b7 following from ${mhz(g.home)}`;
+  $("digline").textContent = t;
+}
+function drawExperimental(x) {
+  if (!CH || !x) return;
+  if ($("xrec")) {
+    $("xrec").classList.toggle("on", x.recording);
+    $("xrec").textContent = x.recording ? "Recording held audio" : "Record held audio";
+  }
+  if ($("xclass")) $("xclass").innerHTML = x.voice == null ? "" :
+    `${esc(x.sound === "other" ? "other sound" : x.sound || "")} \u00b7 speech ${num(x.voice.toFixed(2), 4)} \u00b7 music ${num(x.music.toFixed(2), 4)} \u00b7 ${esc(x.top)}`;
+}
+
+// The data folder: Set sends it; the server answers with "data_dir" and the
+// page reconnects, to show the lists kept there.
+{
+  const setData = () => {
+    const p = $("datadir").value.trim();
+    if (p) send({cmd: "data_dir", path: p});
+    $("datadir").blur();
+  };
+  $("datadirset").onclick = setData;
+  $("datadir").onkeydown = ev => { ev.stopPropagation(); if (ev.key === "Enter") setData(); };
+}
+// ---- Program tab ---------------------------------------------------------
+// The scanner program: picks (frequencies with their mode), groups scanned
+// whole, and skips. The server keeps the working copy and saves each edit;
+// Load replaces it from a file, Export downloads it.
+const MODES = ["NFM", "AM", "WFM", "USB", "LSB"];
+const DIGITAL = ["P25", "DMR", "YSF", "DSTAR", "NXDN48", "NXDN96", "NXDN", "dPMR", "M17"];
+$("padddig").innerHTML += DIGITAL.map(x => `<option>${x}</option>`).join("");
+function addByHand(kind) {
+  const mhzv = parseFloat($("paddmhz").value);
+  if (!(mhzv > 0.1 && mhzv < 10000)) { $("conn").textContent = "Type a frequency in MHz first"; return; }
+  const hz = Math.round(mhzv * 1e6);
+  if (kind === "skip") psend("add", {kind: "skip", hz, why: $("paddname").value.trim() || "added by hand"});
+  else psend("add", {kind: "pick", hz, from: "hand", mode: $("paddmode").value || null,
+                     digital: $("padddig").value || null, analog: $("paddana").checked,
+                     name: $("paddname").value.trim()});
+  $("paddmhz").value = ""; $("paddname").value = "";
+}
+$("paddpick").onclick = () => addByHand("pick");
+$("paddskip").onclick = () => addByHand("skip");
+for (const id of ["paddmhz", "paddname"]) $(id).onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") addByHand("pick"); };
+$("pgroupadd").onclick = () => { if ($("pgroupsel").value) psend("groups", {add: $("pgroupsel").value}); };
+document.querySelectorAll("#scanmode button").forEach(b => b.onclick = () => psend("run", {on: b.dataset.m === "program"}));
+const psend = (op, kw) => {
+  send(Object.assign({cmd: "program", op}, kw || {}));
+  // A refused edit changes nothing and sends no new program: put the
+  // boxes back to what the program holds.
+  if (op === "update") setTimeout(drawProgram, 800);
+};
+function drawProgram() {
+  const P = S.program; if (!P) return;
+  if (document.activeElement !== $("pname")) $("pname").value = P.name;
+  if (document.activeElement !== $("pnotes")) $("pnotes").value = P.notes || "";
+  $("prun").classList.toggle("on", !!S.program_run);
+  document.querySelectorAll("#scanmode button").forEach(b => b.classList.toggle("on", (b.dataset.m === "program") === !!S.program_run));
+  const scannable = P.picks.length || P.groups.length;
+  $("scanmode").querySelector('[data-m="program"]').title = scannable
+    ? `Scan ${P.name}: ${P.picks.length} picks, ${P.groups.length} groups` : "The program has no picks or groups yet: add some on the Program tab";
+  if (S.bands && $("pgroupsel").options.length !== S.bands.length + 1)
+    $("pgroupsel").innerHTML = `<option value="">Choose a group</option>` + S.bands.map(b => `<option value="${esc(b.id)}">${esc(b.group)}</option>`).join("");
+  $("prun").textContent = S.program_run ? "Scanning this program" : "Scan this program";
+  $("progcount").textContent = `(${P.picks.length}${S.program_run ? ", scanning" : ""})`;
+  $("pmeta").textContent = `Created ${P.created.replace("T", " ").replace("Z", " UTC")} \u00b7 changed ${P.modified.replace("T", " ").replace("Z", " UTC")}`;
+  $("ppickn").textContent = `(${P.picks.length})`;
+  $("pgroupn").textContent = `(${P.groups.length})`;
+  $("pskipn").textContent = `(${P.skips.length})`;
+  const tb = $("ppicks").tBodies[0];
+  tb.innerHTML = P.picks.length ? "" : `<tr><td colspan="10" class="small">none yet: right-click a Heard row and choose Add to program, or type one above</td></tr>`;
+  for (const p of P.picks) {
+    const ev = p.evidence || {}, tr = document.createElement("tr");
+    const seen = ev.stops ? `${ev.stops} stop${ev.stops === 1 ? "" : "s"}, ${ev.heard_s} s${ev.peak_db != null ? `, ${ev.peak_db} dB` : ""}${ev.protocol ? ", " + ev.protocol : ""}${ev.voice_type ? ", " + ev.voice_type : ""}` : (p.source === "set" ? "set by hand" : "");
+    tr.innerHTML = `<td class="hz">${mhz(p.hz)}${p.group && bandById(p.group) ? `<div class="small">${esc(bandById(p.group).group)}</div>` : ""}</td>
+      <td><input class="nm" maxlength="120" placeholder="name"></td>
+      <td><select class="md">${MODES.map(x => `<option${x === p.mode ? " selected" : ""}>${x}</option>`).join("")}</select></td>
+      <td class="dig"><select class="dg" ${p.mode === "NFM" ? "" : "disabled"}><option value="">none</option>${DIGITAL.map(x => `<option${x === p.digital ? " selected" : ""}>${x}</option>`).join("")}</select>
+        <label title="Analog voice too (System Fusion in automatic mode)"><input type="checkbox" class="an" ${p.analog ? "checked" : ""} ${p.digital ? "" : "disabled"}> +analog</label></td>
+      <td><input class="tn" inputmode="decimal" placeholder="any" style="width:5em"></td>
+      <td><input class="cd" placeholder="any" style="width:6em" ${p.mode === "NFM" ? "" : "disabled"}></td>
+      <td><input class="tg" placeholder="every" style="width:7em" ${p.mode === "NFM" ? "" : "disabled"}></td>
+      <td class="small" title="${esc(ev.first ? "first " + ev.first + ", last " + ev.last : "")}">${esc(seen)}</td>
+      <td><input class="nt" maxlength="4000" placeholder="notes"></td>
+      <td><button title="Take it out of the program">Remove</button></td>`;
+    const [nm, md, tn, cd, tg, nt] = ["nm", "md", "tn", "cd", "tg", "nt"].map(c => tr.querySelector("." + c));
+    nm.value = p.name || ""; nt.value = p.notes || ""; tn.value = p.tone != null ? p.tone : "";
+    cd.value = accessText(p.code); tg.value = (p.talkgroups || []).join(", ");
+    // A pick is named by its frequency, tone and code.
+    const at = {at_tone: p.tone != null ? p.tone : null, at_code: accessText(p.code) || null};
+    const upd = fields => psend("update", Object.assign({kind: "pick", hz: p.hz, fields}, at));
+    nm.onchange = () => upd({name: nm.value});
+    nt.onchange = () => upd({notes: nt.value});
+    md.onchange = () => upd({mode: md.value});
+    const dg = tr.querySelector(".dg"), an = tr.querySelector(".an");
+    dg.onchange = () => upd({digital: dg.value || null});
+    an.onchange = () => upd({analog: an.checked});
+    tn.onchange = () => upd({tone: tn.value.trim() === "" ? null : +tn.value});
+    cd.onchange = () => upd({code: cd.value.trim() || null});
+    tg.onchange = () => upd({talkgroups: tg.value.trim() || null});
+    for (const x of [nm, nt, tn, cd, tg]) x.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") x.blur(); };
+    tr.querySelector("button").onclick = () => psend("remove", Object.assign({kind: "pick", hz: p.hz}, at));
+    tb.appendChild(tr);
+  }
+  $("pgroups").innerHTML = P.groups.length ? P.groups.map(g => {
+    const b = bandById(g);
+    return `<span class="pgroup">${esc(b ? b.group : g)}<a href="#" data-g="${esc(g)}" title="Take this group out">&times;</a></span>`;
+  }).join("") : "none: only the picks are scanned";
+  $("pgroups").querySelectorAll("a").forEach(a => a.onclick = e => {
+    e.preventDefault(); psend("groups", {ids: P.groups.filter(g => g !== a.dataset.g)});
+  });
+  const sb = $("pskips").tBodies[0];
+  sb.innerHTML = P.skips.length ? "" : `<tr><td colspan="7" class="small">none</td></tr>`;
+  for (const k of P.skips) {
+    // A skip with no conditions passes the frequency over; with them, only
+    // what they match (block wins over any pick). Named by its frequency,
+    // digital mode, tone and code.
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="hz">${mhz(k.hz)}</td>
+      <td><select class="dg"><option value="">none</option>${DIGITAL.map(x => `<option${x === k.digital ? " selected" : ""}>${x}</option>`).join("")}</select></td>
+      <td><input class="tn" inputmode="decimal" placeholder="any" style="width:5em"></td>
+      <td><input class="cd" placeholder="any" style="width:6em"></td>
+      <td><input class="tg" placeholder="none" style="width:7em"></td>
+      <td><input class="wy" maxlength="120"></td><td><button>Remove</button></td>`;
+    const [dg, tn, cd, tg, w] = ["dg", "tn", "cd", "tg", "wy"].map(c => tr.querySelector("." + c));
+    tn.value = k.tone != null ? k.tone : ""; cd.value = accessText(k.code);
+    tg.value = (k.talkgroups || []).join(", "); w.value = k.why || "";
+    const at = {at_tone: k.tone != null ? k.tone : null, at_code: accessText(k.code) || null, at_digital: k.digital || null};
+    const upd = fields => psend("update", Object.assign({kind: "skip", hz: k.hz, fields}, at));
+    w.onchange = () => upd({why: w.value});
+    dg.onchange = () => upd({digital: dg.value || null});
+    tn.onchange = () => upd({tone: tn.value.trim() === "" ? null : +tn.value});
+    cd.onchange = () => upd({code: cd.value.trim() || null});
+    tg.onchange = () => upd({talkgroups: tg.value.trim() || null});
+    for (const x of [w, tn, cd, tg]) x.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") x.blur(); };
+    tr.querySelector("button").onclick = () => psend("remove", Object.assign({kind: "skip", hz: k.hz}, at));
+    sb.appendChild(tr);
+  }
+}
+function programHas() { const P = S.program; return P && (P.picks.length || P.groups.length || P.skips.length); }
+$("pname").onchange = () => psend("meta", {name: $("pname").value});
+$("pname").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") $("pname").blur(); };
+$("pnotes").onchange = () => psend("meta", {notes: $("pnotes").value});
+$("pnotes").onkeydown = e => e.stopPropagation();
+$("prun").onclick = () => psend("run", {on: !S.program_run});
+$("ptake").onclick = () => psend("groups", {take: true});
+$("pexport").onclick = () => { const a = document.createElement("a"); a.href = "/program.json"; a.download = ""; a.click(); };
+$("pnew").onclick = () => {
+  if (programHas() && !confirm("Start an empty program? This one is replaced; Export it first to keep a copy.")) return;
+  psend("new", {name: "My program"});
+};
+$("pload").onclick = () => {
+  if (programHas() && !confirm("Load a program file? It replaces this one; Export it first to keep a copy.")) return;
+  $("pfile").value = ""; $("pfile").click();
+};
+$("pfile").onchange = () => {
+  const f = $("pfile").files[0]; if (!f) return;
+  if (f.size > 2e6) { $("conn").textContent = "That file is too large to be a program"; return; }
+  f.text().then(text => psend("load", {text}));
+};
+// Right-click on a Heard or Skip list row: add it to the program.
+function ctxHide() { $("ctx").hidden = true; }
+document.addEventListener("click", ctxHide);
+document.addEventListener("keydown", e => { if (e.key === "Escape") ctxHide(); });
+window.addEventListener("blur", ctxHide);
+function showCtx(e, title, items) {
+  const m = $("ctx");
+  m.innerHTML = `<div class="small">${esc(title)}</div>`;
+  for (const [t, fn] of items) {
+    const b = document.createElement("button");
+    b.textContent = t; b.disabled = !fn;
+    if (fn) b.onclick = () => { ctxHide(); fn(); };
+    m.appendChild(b);
+  }
+  m.hidden = false;
+  m.style.left = Math.min(e.clientX, innerWidth - m.offsetWidth - 8) + "px";
+  m.style.top = Math.min(e.clientY, innerHeight - m.offsetHeight - 8) + "px";
+}
+$("bands").addEventListener("contextmenu", e => {
+  const tr = e.target.closest("tr[id^='band-']");
+  if (!tr || e.target.closest("input")) return;
+  e.preventDefault();
+  const id = tr.id.slice(5), b = bandById(id), have = ((S.program || {}).groups || []).includes(id);
+  showCtx(e, b ? b.group : id, [[have ? "Already in the program" : "Add group to program",
+                                 have ? null : () => psend("groups", {add: id})]]);
+});
+for (const id of ["log", "lockouts"]) $(id).addEventListener("contextmenu", e => {
+  const tr = e.target.closest("tr[data-hz]");
+  if (!tr || e.target.closest("input, textarea")) return;
+  e.preventDefault();
+  const hz = +tr.dataset.hz, from = tr.dataset.from, P = S.program || {picks: [], skips: []};
+  const near = list => list.some(x => Math.abs(x.hz - hz) <= 3000 &&
+    (list !== P.skips || !(x.digital || x.tone != null || x.code || (x.talkgroups || []).length)));
+  const items = [];
+  if (tr.dataset.chan) {
+    // A channel: this frequency with this tone. A program may hold one
+    // pick per tone on a frequency, and one with no tone (any tone).
+    // A channel: this frequency with this tone or access code. A program
+    // may hold one pick per tone and code on a frequency, and one with
+    // neither (anything there).
+    const tone = tr.dataset.tone === "" ? null : +tr.dataset.tone;
+    const code = tr.dataset.code || null;
+    const sameTone = (x, t) => t == null ? x.tone == null : x.tone != null && Math.abs(x.tone - t) < 0.05;
+    const has = (t, c) => P.picks.some(x => Math.abs(x.hz - hz) <= 3000 && sameTone(x, t) && (accessText(x.code) || null) === c);
+    const skipped = (t, c) => P.skips.some(x => Math.abs(x.hz - hz) <= 3000 && sameTone(x, t) &&
+      (accessText(x.code) || null) === c && !x.digital && !(x.talkgroups || []).length);
+    const lbl = `${mhz(hz)}${tone != null ? " \u00b7 " + tone.toFixed(1) + " Hz" : code ? " \u00b7 " + code : ""}`;
+    items.push([has(tone, code) ? `Update ${lbl} in the program` : `Add ${lbl} to program`,
+                () => psend("add", {kind: "pick", hz, tone, code})]);
+    if (tone != null || code)
+      items.push([has(null, null) ? `${mhz(hz)}, anything there, is in the program` : `Add ${mhz(hz)} to program, anything there`,
+                  has(null, null) ? null : () => psend("add", {kind: "pick", hz, tone: null, code: null})]);
+    if (tone != null || code)
+      items.push([skipped(tone, code) ? `${lbl} is excluded in the program` : `Exclude ${lbl} in program`,
+                  skipped(tone, code) ? null : () => psend("add", Object.assign({kind: "skip", hz, from},
+                                                         tone != null ? {tone} : {code}))]);
+    items.push([skipped(null, null) ? `${mhz(hz)} is skipped in the program` : `Skip ${mhz(hz)} in program, everything there`,
+                skipped(null, null) ? null : () => psend("add", {kind: "skip", hz, from})]);
+    showCtx(e, lbl, items);
+    return;
+  }
+  items.push([near(P.picks) ? "Update its evidence in the program" : "Add to program", () => psend("add", {kind: "pick", hz})]);
+  items.push([near(P.skips) ? "Already in the program's skips" : "Add to program's skips",
+              near(P.skips) ? null : () => psend("add", {kind: "skip", hz, from})]);
+  // The talkgroups dsd-neo decoded on this stop: include one (with the
+  // stop's code, when read) or mute its calls here.
+  const code = tr.dataset.code || null;
+  for (const t of (tr.dataset.tgs || "").split(",").filter(Boolean).slice(0, 6)) {
+    const inc = P.picks.some(x => Math.abs(x.hz - hz) <= 3000 && (x.talkgroups || []).includes(+t));
+    const exc = P.skips.some(x => Math.abs(x.hz - hz) <= 3000 && (x.talkgroups || []).includes(+t));
+    items.push([inc ? `TG ${t} is in the program` : `Add TG ${t}${code ? " on " + code : ""} to program`,
+                inc ? null : () => psend("add", {kind: "pick", hz, tone: null, code, talkgroups: [+t]})]);
+    items.push([exc ? `TG ${t} is excluded in the program` : `Exclude TG ${t} in program`,
+                exc ? null : () => psend("add", {kind: "skip", hz, from, talkgroups: [+t]})]);
+  }
+  showCtx(e, `${mhz(hz)} MHz`, items);
+});
+
+function status(m) {
+  if (m.program_run != null && m.program_run !== S.program_run) { S.program_run = m.program_run; drawProgram(); }
+  if (m.experimental) drawExperimental(m.experimental);
+  drawChain(m);
+  if (m.recordings_dir && $("xrecdir") && document.activeElement !== $("xrecdir")) $("xrecdir").value = m.recordings_dir;
+  drawDigital(m);
+  if (m.skip_min != null && document.activeElement !== $("skipmin")) { $("skipmin").value = m.skip_min; showSkipMin(m.skip_min); }
+  if (m.temp_skips) { S.temp_skips = m.temp_skips; S.temp_t = Date.now(); }
+  if (m.powered != null) S.powered = m.powered;
+  if (m.strip || m.type === "status") drawStrip(m.strip, m);
+  // Settings follow the server (another page may change them), except a
+  // control being used right now.
+  if (m.hold) drawHold(null, m.hold);
+  if (m.hold_s != null && document.activeElement !== $("holds")) { $("holds").value = m.hold_s; showHoldS(m.hold_s); }
+  if (m.squelch != null && document.activeElement !== $("sq")) { $("sq").value = m.squelch; showSq(m.squelch); }
+  if (m.hang != null && document.activeElement !== $("hang")) { $("hang").value = m.hang; showHang(m.hang); }
+  if (m.discover != null) $("discover").classList.toggle("on", m.discover);
+  if (m.activity) $("discover").textContent = `Find off-grid signals (${m.activity.found.length} found)`;
+  if (m.use_skips != null) { S.use_skips = m.use_skips; drawSkipCount(); }
+  if (m.band_squelch && (JSON.stringify(m.band_squelch) !== JSON.stringify(S.band_squelch) || m.squelch !== S.squelch)) {
+    S.band_squelch = m.band_squelch; S.squelch = m.squelch; syncBandSquelch();
+  }
+  if (m.added && JSON.stringify(m.added) !== JSON.stringify(S.added)) { S.added = m.added; drawAdded(); }
+  if (JSON.stringify(m.enabled) !== JSON.stringify(S.enabled)) { S.enabled = m.enabled; drawBands(); }
+  if (JSON.stringify(m.lockouts) !== JSON.stringify(S.lockouts)) { S.lockouts = m.lockouts; drawLockouts(); }
+  $("pause").classList.toggle("on", m.paused);
+  for (const id of ["scanDownCont", "seekDown", "seekUp", "scanUpCont"]) $(id).classList.remove("on");
+  const parkedHere = m.mode === "locked" && m.parked;
+  if (m.powered && !m.paused && !(m.mode === "locked" && m.manual))
+    $(m.direction > 0 ? (m.seek ? "seekUp" : "scanUpCont") : (m.seek ? "seekDown" : "scanDownCont")).classList.add("on");
+  drawPower(m.powered);
+  $("scanstate").textContent = !m.powered ? "Radio off; press \u25b6 Play"
+    : m.paused ? "Held"
+    : (m.mode === "locked" && m.manual) ? "Tuned by hand; press a scan button to move on"
+    : parkedHere ? `Found going ${m.direction > 0 ? "up" : "down"}; staying here`
+    : `${m.seek ? "Seeking" : "Scanning"} ${m.direction > 0 ? "up" : "down"}${m.mode === "locked" ? ", stopped on a signal" : ""}`;
+  document.querySelectorAll("#bands tr.active").forEach(t => t.classList.remove("active"));
+  const live = m.mode === "locked";
+  $("now").classList.toggle("live", live && m.open);
+  $("skip").disabled = $("lockout").disabled = !live;
+  if (live) {
+    vfoShow(m.f);
+    $("group").textContent = `${m.group} \u00b7 ${m.demod}`;
+    $("level").innerHTML = `${num(m.snr.toFixed(1), 5)} dB above noise`;
+    $("held").innerHTML = `here ${num(Math.min(999, Math.round(m.held)), 3)} s`;
+    $("sigstate").textContent = m.checking ? "checking the signal" : m.noisy ? "noise only, muted"
+      : m.open ? "" : (m.hold === "park" || m.parked || m.paused)
+      ? "signal gone, holding" : "signal gone, hang time";
+    drawTone(m);
+    $("bar").style.width = Math.max(0, Math.min(100, m.snr * 2)) + "%";
+    const row = $("band-" + m.band); if (row) row.classList.add("active");
+  } else {
+    vfoShow(m.pos != null ? m.pos : m.window);
+    $("group").textContent = "";
+    $("level").innerHTML = m.window ? `tuner at ${num((m.window / 1e6).toFixed(1), 6)} MHz` : "";
+    $("held").textContent = "";
+    $("sigstate").textContent = "";
+    drawTone(null);
+    $("bar").style.width = "0";
+  }
+  $("sweep").innerHTML = `${num(m.windows, 3)} tuner positions` +
+    (m.sweep_s != null ? ` \u00b7 last sweep ${num(m.sweep_s.toFixed(2), 5)} s` : "");
+  $("dropped").innerHTML = m.ovf_sweep || m.ovf_listen
+    ? `dropped: ${num(m.ovf_listen, 5)} listening, ${num(m.ovf_sweep, 5)} sweeping` : "";
+  for (const id of ["scanstate", "group", "level", "held", "sigstate", "tonetext", "sweep", "dropped"])
+    $(id).title = $(id).textContent;
+  if (m.ovf_sweep || m.ovf_listen)
+    $("dropped").title += "\nDropped: times the radio's buffer filled before the program read it." +
+      " While sweeping that costs one stale look; while listening it is a gap in the audio.";
+}
+
+// The CTCSS tone heard on this channel; on a program pick with a tone,
+// the tones it stops on.
+function drawTone(m) {
+  if (!m || m.demod !== "NFM") { $("tonetext").textContent = ""; return; }
+  const t = m.tone != null ? `tone ${m.tone.toFixed(1)} Hz` : "no tone";
+  const want = Array.isArray(m.want_tone) ? m.want_tone : (m.want_tone != null ? [m.want_tone] : []);
+  $("tonetext").textContent = want.length
+    ? `${t} · program: stops on ${want.map(x => x.toFixed(1)).join(" or ")} Hz`
+    : (m.tone != null || m.open ? t : "");
+}
+
+function heardTime(h) {
+  if (!h.utc) return esc(h.time || "");
+  const d = new Date(h.utc), today = new Date().toDateString() === d.toDateString();
+  return (today ? "" : d.toLocaleDateString() + " ") + d.toLocaleTimeString([], {hour12: false});
+}
+// Voice in a stop, as the server's voice_type(): computed here too for
+// entries saved before the field existed.
+function voiceType(h) {
+  if (h.voice_type) return h.voice_type;
+  const d = h.digital;
+  if (d) return d.voice ? "digital" : (d.encrypted ? "encrypted" : null);
+  if (h.rejected) return null;
+  if (h.voice != null) return h.voice >= 0.5 ? "analog" : null;
+  return (h.spread || 0) >= 4 ? "possible" : null;
+}
+// dsd-neo's protocol names, as a listener knows them.
+function modeName(p) {
+  const s = (p || "").toUpperCase();
+  if (s.includes("YSF") || s.includes("FUSION")) return "C4FM (Fusion)";
+  if (s.includes("DSTAR") || s.includes("D-STAR")) return "D-STAR";
+  if (s.startsWith("P25P1") || s === "P25") return "P25";
+  if (s.startsWith("P25P2")) return "P25 Phase 2";
+  if (s.includes("NXDN") || s.includes("IDAS")) return "NXDN";
+  if (s.includes("DMR")) return "DMR";
+  if (s.includes("DPMR")) return "dPMR";
+  return p || "digital";
+}
+function voiceLabel(h) {
+  const v = voiceType(h), d = h.digital || {};
+  if (!v) return "";
+  if (v === "analog") return "voice analog";
+  if (v === "possible") return "possible voice";
+  const modes = [...new Set((d.voice_protocol || d.protocol || "").split(",").map(x => x.trim()).filter(x => x).map(modeName))];
+  return (v === "encrypted" ? "encrypted voice " : "voice ") + (modes.join(", ") || "digital");
+}
+function voiceWanted(h) {
+  const f = $("voicefilt").value, v = voiceType(h);
+  if (!f) return true;
+  if (f === "none") return !v;
+  if (f === "any") return !!v;
+  if (f === "analog") return v === "analog" || v === "possible";
+  return v === "digital" || v === "encrypted";
+}
+// Play a Heard entry's recording (n = 0 the stop, 1... its decoded calls).
+let HPLAY = null;
+function playRec(btn, id, n) {
+  const same = HPLAY && HPLAY.btn === btn;
+  if (HPLAY) { HPLAY.audio.pause(); HPLAY.btn.textContent = HPLAY.label; HPLAY = null; }
+  if (same) return;
+  const audio = new Audio(`/rec/${encodeURIComponent(id)}/${n}`);
+  HPLAY = {audio, btn, label: btn.textContent};
+  btn.textContent = "\u25a0 stop";
+  audio.onended = audio.onerror = () => { if (HPLAY && HPLAY.audio === audio) { btn.textContent = HPLAY.label; HPLAY = null; } };
+  audio.play();
+}
+function heardRow(h) {
+  const tr = document.createElement("tr");
+  tr.id = "h-" + h.id;
+  tr.dataset.hz = h.f; tr.dataset.from = "heard";
+  tr.dataset.code = accessText(h.access);
+  tr.dataset.tgs = Array.isArray(h.talkgroup_ids) ? h.talkgroup_ids.filter(Number.isInteger).join(",") : "";
+  if (h.rejected) tr.className = "rej";
+  tr.innerHTML = `<td>${heardTime(h)}</td><td class="fq" title="Click to add a note; double-click to tune here and hold (Hold off resumes the scan)">${mhz(h.f)}</td><td>${esc(h.group)}${voiceType(h) ? ` \u00b7 <b class="vt vt-${voiceType(h)}">${esc(voiceLabel(h))}</b>` : ""}${h.digital && h.digital.trunked ? ` \u00b7 <b class="vt vt-trunk" title="A trunked system: dsd-neo read its control channel${h.digital.followed_mhz && h.digital.followed_mhz.length ? " and followed calls to " + h.digital.followed_mhz.join(", ") + " MHz" : ""}">trunked</b>` : ""}${h.tone != null ? ` \u00b7 ${h.tone.toFixed(1)} Hz` : ""}${accessText(h.access) ? ` \u00b7 <span title="${esc(accessTip(h))}">${esc(accessText(h.access))}${accessSrc(h.access) ? ` <span class="small">${accessSrc(h.access)}</span>` : ""}</span>` : ""}${h.talkgroups && h.talkgroups.length ? ` \u00b7 ${esc(h.talkgroups.join(", "))}` : ""}</td><td title="Time open, then how long the scanner stayed">${h.seconds}${h.stayed != null && h.stayed - h.seconds >= 1 ? ` / ${h.stayed}` : ""} s</td><td>${h.peak} dB</td><td class="small">${esc(h.why)}${h.checks && h.checks.length ? `<br><span title="Checks set to Play and classify that fired on this stop">classified: ${esc(h.checks.join("; "))}</span>` : ""}</td><td class="notecell" title="Click to add or edit a note"></td><td><button title="Add to skip list">Skip</button></td>`;
+  // Experimental: what YAMNet thought the stop was, its three highest
+  // classes with their scores averaged over the stop.
+  if (h.classes && h.classes.length)
+    tr.children[5].insertAdjacentHTML("beforeend", `<div class="small" title="YAMNet's three highest classes, each score averaged over the stop (0 to 1)">` +
+      h.classes.map(([n, v]) => `${esc(n)} ${(+v).toFixed(2)}`).join(" \u00b7 ") + `</div>`);
+  // Recordings, when Record held audio was on: the stop's own audio
+  // (not for a digital stop: that is the raw channel), and each decoded call.
+  const recs = [];
+  if (h.recording && !h.digital) recs.push([0, "\u25b6 play"]);
+  (h.calls || []).forEach((c, i) => recs.push([i + 1, `\u25b6 call ${i + 1}` +
+    (c.talkgroup ? ` TG ${c.talkgroup}` : "") + (c.seconds ? ` (${c.seconds} s)` : "")]));
+  if (recs.length) {
+    const div = document.createElement("div");
+    div.className = "recs";
+    for (const [n, label] of recs) {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.title = n ? "Play this decoded call (dsd-neo's recording)" : "Play the recording of this stop";
+      b.onclick = ev => { ev.stopPropagation(); playRec(b, h.id, n); };
+      div.appendChild(b);
+    }
+    tr.children[5].appendChild(div);
+  }
+  if (h.noise_db != null)
+    tr.children[5].title = `Noise squelch reading: median ${h.noise_db} dB, lowest ${h.noise_db_min} dB` +
+      ` (pure noise about 67.6, voice 33-43; 58 or more counts as noise)`;
+  const td = tr.children[6];
+  const draw = () => drawNote(td, h.note || "", "");
+  draw();
+  const edit = () => editNote(td, h.note || "", note => { h.note = note; draw(); send({cmd: "heard_note", id: h.id, note}); }, draw);
+  td.onclick = edit;
+  // The frequency: a click edits the note, a double-click tunes there with
+  // Hold on. The click waits out the double-click so one never does both.
+  let clickT = null;
+  tr.children[1].onclick = () => { clearTimeout(clickT); clickT = setTimeout(edit, 250); };
+  tr.children[1].ondblclick = ev => {
+    clearTimeout(clickT); ev.preventDefault();
+    getSelection().removeAllRanges();
+    vfoHz = h.f; ed = null; vfoRender();
+    send({cmd: "tune", mhz: h.f / 1e6, hold: true});
+  };
+  tr.children[7].querySelector("button").onclick = () => send({cmd: "lockout_add", mhz: h.f / 1e6});
+  return tr;
+}
+function heardShown() {
+  return (S.heard || []).filter(h => ($("showrej").checked || !h.rejected) && voiceWanted(h));
+}
+function drawHeard() {
+  drawTree($("log").tBodies[0], "heard", sorted(heardShown(), $("heardsort").value, h => h.f, h => h.utc || ""),
+           h => h.band, 8, heardRow, drawHeard, $("heardchan").checked ? heardChan : null);
+  drawHeardCount();
+}
+function drawHeardCount() {
+  const all = (S.heard || []).length, rej = (S.heard || []).filter(h => h.rejected).length;
+  $("heardcount").textContent = $("voicefilt").value ? `(${heardShown().length} of ${all})`
+    : $("showrej").checked || !rej ? `(${all})` : `(${all - rej}, ${rej} checked out)`;
+}
+function logRow(m) {
+  S.heard = S.heard || [];
+  S.heard.unshift(m);
+  if (S.heard.length > 5000) S.heard.length = 5000;
+  // Redrawn as a tree, at most a few times a second.
+  if ((!m.rejected || $("showrej").checked) && voiceWanted(m) && !logRow.t)
+    logRow.t = setTimeout(() => { logRow.t = null; drawHeard(); }, 300);
+  drawHeardCount();
+}
+
+function play(buf) {
+  if (!actx) return;
+  const pcm = new Int16Array(buf);
+  const ab = actx.createBuffer(1, pcm.length, S.audio_rate);
+  const ch = ab.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const src = actx.createBufferSource();
+  src.buffer = ab;
+  src.connect(gain);
+  const now = actx.currentTime;
+  if (nextT < now + 0.05 || nextT > now + 1.0) nextT = now + 0.15;   // resync after gaps
+  src.start(nextT);
+  nextT += ab.duration;
+}
+
+// Play / Stop: the radio on or off. The browser only allows
+// audio after a click, so Play also starts (or resumes) the audio.
+let powered = false;
+$("audio").onclick = () => {
+  if (!powered) {
+    if (!actx) {
+      actx = new AudioContext();
+      gain = actx.createGain();
+      gain.gain.value = +$("vol").value;
+      gain.connect(actx.destination);
+    } else actx.resume();
+    send({cmd: "power", on: true});
+  } else {
+    send({cmd: "power", on: false});
+    if (actx) actx.suspend();
+  }
+};
+function drawPower(on) {
+  powered = on;
+  $("audio").innerHTML = on ? "&#9632; Stop" : "&#9654; Play";
+  $("audio").title = on ? "Turn the radio off" : "Turn the radio on";
+  $("audio").classList.toggle("on", on);
+}
+$("vol").oninput = () => {
+  if (gain) gain.gain.value = +$("vol").value;
+  $("volv").textContent = `${Math.round(+$("vol").value * 100)}%`.padStart(4, "\u2007");
+};
+$("vol").onchange = () => savePage({volume: +$("vol").value});    // on release
+function showSq(v) { $("sqv").textContent = `${String(v).padStart(2, "\u2007")} dB`; }
+function showHang(v) { $("hangv").textContent = `${(+v).toFixed(1)} s`; }
+function showSkipMin(v) {
+  v = +v;
+  const t = v >= 60 ? `${Math.floor(v / 60)} h${v % 60 ? " " + (v % 60) + " min" : ""}` : `${v} min`;
+  $("skipminv").textContent = t;
+  $("skip").textContent = `Skip for ${t}`;
+}
+function showHoldS(v) { $("holdsv").textContent = `${String(Math.round(v)).padStart(3, "\u2007")} s`; }
+// The page's own preferences are saved by the server with the other settings.
+function savePage(prefs) { send({cmd: "page", prefs}); }
+// Settings apply as they move, not on release.
+$("sq").oninput = () => { showSq($("sq").value); send({cmd: "squelch", db: +$("sq").value}); };
+$("hang").oninput = () => { showHang($("hang").value); send({cmd: "hang", s: +$("hang").value}); };
+$("pause").onclick = () => send({cmd: "pause", on: !$("pause").classList.contains("on")});
+$("scanUpCont").onclick = () => send({cmd: "scan", dir: 1, cont: true});
+$("seekUp").onclick = () => send({cmd: "scan", dir: 1, cont: false});
+$("seekDown").onclick = () => send({cmd: "scan", dir: -1, cont: false});
+$("scanDownCont").onclick = () => send({cmd: "scan", dir: -1, cont: true});
+// ---- VFO display: MHz.kHz.Hz, ten digits (23 cm reaches 1300 MHz) ----------
+// One click selects it all; a second selects the three-digit block under the
+// pointer (the leading thousands digit is a block of its own); a third, the
+// single digit. Typed digits fill the selection by position from its first
+// digit (the underlined one is next), then carry on digit by digit; in the
+// whole number a "." ends the MHz, so 7.074 and 146.52 type as written.
+// Arrows move or step it, Enter tunes, Esc cancels.
+const ND = 10, GROUPS = [[1, 3], [4, 6], [7, 9]];
+let vfoHz = null, ed = null;       // ed: {digits, kind: all|group|digit, g, i, cur, fresh}
+function selRange(e) {
+  if (e.kind === "all") return [e.digits[0] === "0" ? 1 : 0, ND - 1];
+  if (e.kind === "group") return GROUPS[e.g];
+  return [e.i, e.i];
+}
+function edAll(hz) {
+  const digits = hzDigits(hz || 0);
+  const e = {digits, kind: "all", fresh: true};
+  e.cur = selRange(e)[0];
+  return e;
+}
+function hzDigits(hz) { return String(Math.max(0, Math.round(hz))).padStart(ND, "0").slice(-ND).split(""); }
+function groupOf(i) { return GROUPS.findIndex(([a, b]) => i >= a && i <= b); }
+function vfoRender() {
+  const el = $("freq");
+  $("vfo").classList.toggle("editing", !!ed);
+  const digits = ed ? ed.digits : (vfoHz == null ? null : hzDigits(vfoHz));
+  if (!digits) { el.innerHTML = "&mdash;"; return; }
+  const firstSig = Math.min(3, digits.findIndex(c => c !== "0") < 0 ? 3 : digits.findIndex(c => c !== "0"));
+  let h = "";
+  digits.forEach((c, i) => {
+    let cls = "d";
+    if (i < firstSig) cls += " lead";
+    if (ed) {
+      const [a, b] = selRange(ed);
+      if (i >= a && i <= b) cls += " sel";
+      if (i === ed.cur) cls += " cur";
+    }
+    h += `<span class="${cls}" data-i="${i}">${c}</span>`;
+    if (i === 3 || i === 6) h += `<span class="dot">.</span>`;
+  });
+  el.innerHTML = h;
+}
+function vfoShow(hz) { vfoHz = hz; if (!ed) vfoRender(); }
+function vfoValueHz() {
+  return parseInt(ed.digits.join(""), 10);
+}
+function vfoCommit() {
+  const hz = vfoValueHz();
+  if (hz == null || hz < 0.5e6 || hz > 1300e6) { $("vfo").animate([{opacity: .3}, {opacity: 1}], 300); return; }
+  ed = null;
+  vfoHz = hz;
+  send({cmd: "tune", mhz: hz / 1e6});
+  vfoRender();
+}
+function vfoCancel() { ed = null; vfoRender(); }
+
+// Tuning step: Auto follows the channel spacing of the group the frequency
+// is in (the narrowest gridded group); otherwise a fixed spacing.
+const STEPS = [["auto", "Auto"], [5000, "5k"], [10000, "10k"], [12500, "12.5k"], [25000, "25k"], [100000, "100k"]];
+let tstep = localStorage.getItem("tstep") || "auto";
+function drawStep() {
+  $("tstep").innerHTML = STEPS.map(([v, t]) => `<button data-v="${v}">${t}</button>`).join("");
+  $("tstep").querySelectorAll("button").forEach(b => {
+    b.classList.toggle("on", String(tstep) === b.dataset.v);
+    b.onclick = () => { tstep = b.dataset.v; localStorage.setItem("tstep", tstep); savePage({tstep}); drawStep(); };
+  });
+}
+function stepHz(hz) {
+  if (tstep !== "auto") return +tstep;
+  const mhz = hz / 1e6;
+  const all = (S.bands || []).filter(b => mhz >= b.lo - 1e-6 && mhz <= b.hi + 1e-6);
+  const grid = all.filter(b => b.grid);
+  const inside = grid.length ? grid : all;           // CB and the like: their list spacing
+  if (!inside.length) return 5000;
+  return inside.reduce((a, b) => (b.hi - b.lo < a.hi - a.lo ? b : a)).step_hz;
+}
+function stepTune(dir) {
+  if (vfoHz == null) return;
+  const st = stepHz(vfoHz);
+  // Land on the step grid, so 146.523 steps up to 146.525, not 146.528.
+  let hz = dir > 0 ? Math.floor(vfoHz / st + 1e-9) * st + st : Math.ceil(vfoHz / st - 1e-9) * st - st;
+  if (hz < 0.5e6 || hz > 1300e6) return;
+  vfoHz = hz;
+  if (ed) ed.digits = hzDigits(hz);
+  send({cmd: "tune", mhz: hz / 1e6});
+  vfoRender();
+}
+$("vfo").addEventListener("wheel", e => {
+  e.preventDefault();
+  const dir = e.deltaY < 0 ? 1 : -1;
+  const t = e.target.closest("[data-i]");
+  if (ed && ed.kind === "digit" && t) {          // over a selected digit: step that digit
+    ed.i = +t.dataset.i;
+    vfoKey({key: dir > 0 ? "ArrowUp" : "ArrowDown", preventDefault() {}});
+  } else stepTune(dir);
+}, {passive: false});
+$("vfo").addEventListener("click", e => {
+  e.stopPropagation();
+  const t = e.target.closest("[data-i]");
+  const i = t ? +t.dataset.i : null;
+  if (!ed) ed = edAll(vfoHz);
+  else if (i != null && ed.kind === "all") {
+    if (!ed.fresh) ed.digits = hzDigits(vfoHz || 0);   // typed into, then clicked: start over
+    const g = groupOf(i);
+    if (g < 0) { ed.kind = "digit"; ed.i = i; }         // the thousands digit: on its own
+    else { ed.kind = "group"; ed.g = g; ed.i = GROUPS[g][0]; }
+    ed.cur = ed.i; ed.fresh = false;
+  } else if (i != null) { ed.kind = "digit"; ed.i = i; ed.cur = i; }
+  vfoRender();
+});
+document.addEventListener("click", e => { if (ed && !e.target.closest("#vfo")) vfoCancel(); });
+function vfoKey(e) {
+  // Claimed here: otherwise the browser also presses whichever button
+  // still has the focus (a scan button would move straight off the
+  // frequency just typed).
+  if (e.key === "Enter") { e.preventDefault(); return vfoCommit(); }
+  if (e.key === "Escape") { e.preventDefault(); return vfoCancel(); }
+  const [, sb] = selRange(ed);
+  const toDigit = i => { ed.kind = "digit"; ed.i = Math.max(0, Math.min(ND - 1, i)); ed.cur = ed.i; ed.fresh = false; };
+  if (/^[0-9]$/.test(e.key)) {
+    // A new whole-number entry starts from zero, so 146 Enter is 146.000 MHz.
+    if (ed.kind === "all" && ed.fresh) { ed.digits.fill("0"); ed.fresh = false; ed.cur = 1; ed.dot = false; }
+    ed.digits[ed.cur] = e.key;
+    if (ed.cur + 1 > sb || ed.cur + 1 >= ND) toDigit(ed.cur + 1);   // past the selection: digit by digit
+    else ed.cur++;
+  } else if (e.key === "." && ed.kind === "all" && !ed.fresh) {
+    if (!ed.dot) {
+      // "." ends the MHz, typed from the hundreds: 7. is 7, 146. is 146,
+      // and four digits (1296.) take in the thousands digit too.
+      const typed = ed.digits.slice(1, ed.cur).join("");
+      const mhz = typed.padStart(4, "0").slice(-4).split("");
+      for (let k = 0; k < 4; k++) ed.digits[k] = mhz[k];
+      for (let k = 4; k < ND; k++) ed.digits[k] = "0";
+      ed.cur = 4; ed.dot = true;
+    } else if (ed.cur < 7) ed.cur = 7;                // a second "." skips to the Hz block
+  } else if (e.key === "Backspace") {
+    if (ed.kind === "all" && ed.fresh) return;
+    const back = Math.max(0, ed.cur - 1);
+    if (ed.kind === "all") { ed.cur = Math.max(1, back); ed.digits[ed.cur] = "0"; }
+    else toDigit(back);
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    const left = e.key === "ArrowLeft";
+    if (ed.kind === "group") toDigit(left ? GROUPS[ed.g][0] - 1 : GROUPS[ed.g][1] + 1);
+    else toDigit(ed.cur + (left ? -1 : 1));
+  } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && ed.kind === "group") {
+    stepTune(e.key === "ArrowUp" ? 1 : -1);             // a block steps by the tuning step
+  } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && ed.kind === "digit") {
+    const step = 10 ** (ND - 1 - ed.i) * (e.key === "ArrowUp" ? 1 : -1);
+    const hz = parseInt(ed.digits.join(""), 10) + step;
+    if (hz >= 0.5e6 && hz <= 1300e6) {
+      ed.digits = hzDigits(hz);
+      vfoHz = hz;
+      send({cmd: "tune", mhz: hz / 1e6});              // steps tune straight away
+    }
+  } else return;
+  e.preventDefault();
+  vfoRender();
+}
+// A clicked button gives up the focus, so Enter and Space never press it again.
+document.addEventListener("click", e => { const b = e.target.closest("button"); if (b) b.blur(); });
+// Space holds and resumes, except while typing in a field or the VFO.
+function typing() {
+  const a = document.activeElement;
+  if (!a) return false;
+  if (a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable) return true;
+  return a.tagName === "INPUT" && !["checkbox", "radio", "range", "button"].includes(a.type);
+}
+document.addEventListener("keydown", e => {
+  if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.repeat || typing() || ed) return;
+  e.preventDefault();                     // no checkbox toggled, no page scrolled
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  $("pause").click();
+});
+// Typing a digit anywhere starts a frequency entry; keys go to the VFO while editing.
+document.addEventListener("keydown", e => {
+  const tag = document.activeElement && document.activeElement.tagName;
+  if (e.key === " ") return;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if ((e.key === "ArrowUp" || e.key === "ArrowDown") && (!ed || ed.kind === "all")) {
+    e.preventDefault();
+    stepTune(e.key === "ArrowUp" ? 1 : -1);
+    return;
+  }
+  if (!ed && /^[0-9.]$/.test(e.key)) ed = edAll(vfoHz);
+  if (ed) vfoKey(e);
+});
+// Tabs: Bands to scan, Skip list.
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tabpane").forEach(p => p.hidden = p.id !== b.dataset.tab);
+});
+// ---- Export and import (file saver and picker) ------------------------------
+async function saveJson(name, kind, entries) {
+  const text = JSON.stringify({type: kind, version: 1, exported: new Date().toISOString(), entries}, null, 1);
+  if (window.showSaveFilePicker) {
+    try {
+      const h = await showSaveFilePicker({suggestedName: name,
+        types: [{description: "JSON", accept: {"application/json": [".json"]}}]});
+      const w = await h.createWritable(); await w.write(text); await w.close();
+      return;
+    } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a");            // browsers without a save dialog API
+  a.href = URL.createObjectURL(new Blob([text], {type: "application/json"}));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function openJson(onEntries) {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = ".json,application/json";
+  inp.onchange = async () => {
+    if (!inp.files.length) return;
+    try {
+      const d = JSON.parse(await inp.files[0].text());
+      onEntries(Array.isArray(d) ? d : d.entries || []);
+    } catch (e) { $("conn").textContent = "Import failed: not a JSON file of entries"; }
+  };
+  inp.click();
+}
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+$("heardexp").onclick = () => saveJson(`scanner-heard-${stamp()}.json`, "rspduo-scanner-heard", S.heard || []);
+$("heardimp").onclick = () => openJson(entries => send({cmd: "heard_import", entries}));
+// Clear all: the first click arms the button for 4 s, the second clears.
+function armClear(id, label, cmd) {
+  const b = $(id);
+  let timer = null;
+  b.onclick = () => {
+    if (!timer) {
+      b.textContent = label; b.classList.add("warn");
+      timer = setTimeout(() => { timer = null; b.textContent = "Clear all"; b.classList.remove("warn"); }, 4000);
+      return;
+    }
+    clearTimeout(timer); timer = null;
+    b.textContent = "Clear all"; b.classList.remove("warn");
+    send({cmd});
+  };
+}
+armClear("heardclear", "Click again to clear all heard", "heard_clear");
+armClear("skipclear", "Click again to clear all skipped", "lockout_clear");
+$("skipexp").onclick = () => saveJson(`scanner-skip-list-${stamp()}.json`, "rspduo-scanner-skip-list", S.lockouts || []);
+$("skipimp").onclick = () => openJson(entries => send({cmd: "lockout_import", entries}));
+$("heardsort").onchange = () => { savePage({heardsort: $("heardsort").value}); drawHeard(); };
+$("skipsort").onchange = () => { savePage({skipsort: $("skipsort").value}); drawLockouts(); };
+$("showrej").onchange = () => { savePage({showrej: $("showrej").checked}); drawHeard(); };
+$("voicefilt").onchange = () => { savePage({voicefilt: $("voicefilt").value}); drawHeard(); };
+$("heardchan").onchange = () => { savePage({heardchan: $("heardchan").checked}); drawHeard(); };
+for (const [tree, list, bandOf, redraw] of [
+    ["heard", heardShown, h => h.band, () => drawHeard()],
+    ["skip", () => S.lockouts || [], lo => lo.band, () => drawLockouts()],
+    ["bands", () => S.bands || [], b => b.id, () => drawBands()]]) {
+  $(tree + "open").onclick = () => {
+    if (tree === "heard" && $("heardchan").checked)       // channels too
+      setChanOpen(tree, new Set(treeOf(list(), bandOf).flatMap(c => c.groups.flatMap(g =>
+        channelsOf(g.items, g.key, heardChan).map(x => x.key)))));
+    foldAll(tree, [], false, redraw);
+  };
+  $(tree + "fold").onclick = () => {
+    if (tree === "heard") setChanOpen(tree, new Set());
+    foldAll(tree, treeKeys(list(), bandOf), true, redraw);
+  };
+}
+function drawAdded() {
+  for (const b of S.bands || []) {
+    const td = $("band-" + b.id) && $("band-" + b.id).querySelector("td.pos");
+    if (td && S.added[b.id] != null) td.textContent = S.added[b.id];
+  }
+}
+function drawSkipCount() {
+  const n = (S.lockouts || []).length, t = (S.temp_skips || []).length;
+  $("skipcount").textContent = (S.use_skips === false ? `(${n}, ignored` : `(${n}`) + (t ? `, ${t} temporary)` : ")");
+}
+$("discover").onclick = () => send({cmd: "discover", on: !$("discover").classList.contains("on")});
+$("skip").onclick = () => send({cmd: "skip"});
+$("lockout").onclick = () => send({cmd: "lockout"});
+function drawHold(modes, cur) {
+  if (modes) {
+    $("hold").innerHTML = Object.entries(modes)
+      .map(([k, v]) => `<button data-mode="${k}">${esc(v)}</button>`).join("");
+    $("hold").querySelectorAll("button").forEach(b =>
+      b.onclick = () => { send({cmd: "hold", mode: b.dataset.mode}); drawHold(null, b.dataset.mode); });
+  }
+  $("hold").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.mode === cur));
+}
+document.querySelectorAll("#skipclock button").forEach(b => b.onclick = () => send({cmd: "skip_count", mode: b.dataset.m}));
+
+// ---- Activity strip -----------------------------------------------------------
+// The tuner's usable window (from status, twice a second): each bin's
+// share of looks found busy as brightness, blue if busy in the last
+// minute; the frequency now, found channels and the skip list as marks.
+let STRIP = null;
+function drawStrip(st, m) {
+  if (st) STRIP = st;
+  const c = $("strip"), x = STRIP;
+  const w = c.clientWidth, h = c.clientHeight;
+  if (!w) return;
+  if (c.width !== w * devicePixelRatio) { c.width = w * devicePixelRatio; c.height = h * devicePixelRatio; }
+  const g = c.getContext("2d");
+  g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  g.clearRect(0, 0, w, h);
+  if (!x || !x.occ.length) { $("stripinfo").textContent = ""; return; }
+  const X = f => (f - x.lo) / (x.hi - x.lo) * w, bw = w / x.occ.length;
+  x.occ.forEach((o, i) => {
+    if (!o) return;
+    const recent = x.age[i] != null && x.age[i] < 60;
+    const a = Math.min(1, 0.25 + Math.sqrt(o));
+    g.fillStyle = recent ? `rgba(95,179,255,${a})` : `rgba(138,149,163,${a * 0.6})`;
+    const bh = Math.max(3, o * (h - 8));
+    g.fillRect(i * bw, h - 4 - bh, Math.max(1, bw), bh);
+  });
+  g.fillStyle = "rgba(0,0,0,0.55)";
+  g.fillRect(X(x.center - x.mask), 0, X(x.center + x.mask) - X(x.center - x.mask), h);
+  g.fillStyle = "#f0b450";
+  for (const f of x.found || []) g.fillRect(X(f) - 1, 0, 2, 5);
+  g.fillStyle = "#e5484d";
+  for (const lo of S.lockouts || []) { const f = lo.mhz * 1e6; if (f >= x.lo && f <= x.hi) g.fillRect(X(f) - 1, h - 4, 2, 4); }
+  const now = m && (m.mode === "locked" ? m.f : (m.pos != null ? m.pos : null));
+  if (now != null && now >= x.lo && now <= x.hi) { g.fillStyle = "#fff"; g.fillRect(X(now) - 1, 0, 2, h); }
+  if (!$("strip").matches(":hover"))
+    $("stripinfo").textContent = `${mhz(x.lo)} to ${mhz(x.hi)} MHz · the tuner's window`;
+}
+$("strip").onmousemove = ev => {
+  const x = STRIP; if (!x) return;
+  const r = $("strip").getBoundingClientRect(), fr = (ev.clientX - r.left) / r.width;
+  const f = x.lo + fr * (x.hi - x.lo), i = Math.min(x.occ.length - 1, Math.max(0, Math.floor(fr * x.occ.length)));
+  const age = x.age[i];
+  $("stripinfo").textContent = `${mhz(f)} MHz · busy on ${Math.round(x.occ[i] * 100)}% of looks` +
+    (age == null ? " · never busy" : age < 90 ? ` · last busy ${age} s ago` : ` · last busy ${Math.round(age / 60)} min ago`) +
+    " · click to tune";
+};
+$("strip").onmouseleave = () => drawStrip(null, null);
+$("strip").onclick = ev => {
+  const x = STRIP; if (!x) return;
+  const r = $("strip").getBoundingClientRect();
+  const f = x.lo + (ev.clientX - r.left) / r.width * (x.hi - x.lo);
+  send({cmd: "tune", mhz: +(f / 1e6).toFixed(4)});
+};
+window.addEventListener("resize", () => drawStrip(null, null));
+
+// ---- Ctrl-click help ---------------------------------------------------------
+// Ctrl-click (Cmd-click on a Mac) any control: the Info tab opens at the
+// entry describing it. Controls name their entry with data-help, or are
+// listed here by id.
+const HELP_BY_ID = {vfo: "h-vfo", freq: "h-vfo", pause: "h-hold", audio: "h-play", scanDownCont: "h-scan",
+  scanUpCont: "h-scan", seekDown: "h-seek", seekUp: "h-seek", lockout: "h-lockout", skip: "h-skip",
+  scanmode: "h-scanmode", vol: "h-volume", sq: "h-squelch", hang: "h-hang", discover: "h-offgrid-btn",
+  tstep: "h-tstep", hold: "h-holdmode", holds: "h-holds", databox: "h-datadir", chain: "h-chain"};
+function helpFor(el) {
+  for (let e = el; e && e !== document.body; e = e.parentElement) {
+    if (e.dataset && e.dataset.help) return e.dataset.help;
+    if (e.id && HELP_BY_ID[e.id]) return HELP_BY_ID[e.id];
+    if (e.classList && e.classList.contains("setrow")) {
+      const inp = e.querySelector("input[id]");
+      if (inp && HELP_BY_ID[inp.id]) return HELP_BY_ID[inp.id];
+    }
+  }
+  return null;
+}
+// ---- Info tab: folding sections and contents -------------------------------
+// Each h3 and what follows it, up to the next, becomes a <details> section;
+// the contents list at the top links to each. Which are open is kept in
+// localStorage; the first visit opens Quick start only.
+function buildInfo() {
+  const pane = $("tab-info"), frag = document.createDocumentFragment(), secs = [];
+  let cur = null;
+  const slug = t => "info-" + t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  for (const el of [...pane.children]) {
+    if (el.tagName === "H3") {
+      if (!el.id) el.id = slug(el.textContent);
+      cur = document.createElement("details");
+      cur.className = "infosec"; cur.dataset.key = el.id;
+      const sum = document.createElement("summary");
+      sum.appendChild(el); cur.appendChild(sum); frag.appendChild(cur);
+      secs.push({id: el.id, name: el.textContent, d: cur, subs: []});
+    } else {
+      (cur || frag).appendChild(el);
+      // A paragraph led by a bold title is a topic, listed under its section.
+      const b = el.tagName === "P" && el.firstElementChild;
+      if (cur && b && b.tagName === "B" && el.innerHTML.trimStart().startsWith("<b>")) {
+        if (!el.id) el.id = slug(secs.at(-1).name + " " + b.textContent);
+        secs.at(-1).subs.push({id: el.id, name: b.textContent.replace(/\.$/, "")});
+      }
+    }
+  }
+  let open;
+  try { open = new Set(JSON.parse(localStorage.getItem("info-open"))); } catch (e) { open = null; }
+  if (!localStorage.getItem("info-open")) open = new Set(secs.length ? [secs[0].id] : []);
+  const save = () => localStorage.setItem("info-open", JSON.stringify(secs.filter(x => x.d.open).map(x => x.id)));
+  for (const x of secs) { x.d.open = open.has(x.id); x.d.addEventListener("toggle", save); }
+  const tools = document.createElement("p");
+  tools.className = "tools";
+  tools.innerHTML = `<span style="flex:1"></span><button>Expand all</button><button>Collapse all</button>`;
+  const [ex, co] = tools.querySelectorAll("button");
+  ex.onclick = () => secs.forEach(x => x.d.open = true);
+  co.onclick = () => secs.forEach(x => x.d.open = false);
+  const toc = document.createElement("nav");
+  toc.className = "toc";
+  toc.innerHTML = `<b>Contents</b><ol>${secs.map(x => `<li><a href="#${x.id}">${esc(x.name)}</a>${x.subs.length
+    ? `<ul>${x.subs.map(y => `<li><a href="#${y.id}">${esc(y.name)}</a></li>`).join("")}</ul>` : ""}</li>`).join("")}</ol>`;
+  toc.querySelectorAll("a").forEach(a => a.onclick = ev => {
+    ev.preventDefault();
+    const t = $(a.getAttribute("href").slice(1));
+    t.closest("details").open = true;
+    t.scrollIntoView({block: "start"});
+  });
+  pane.replaceChildren(tools, toc, frag);
+}
+buildInfo();
+
+function showHelp(id) {
+  const t = $(id) || $("h-controls");
+  document.querySelector('.tab[data-tab="tab-info"]').click();
+  const d = t.closest("details");
+  if (d) d.open = true;
+  t.scrollIntoView({block: "center"});
+  t.classList.add("helpflash");
+  setTimeout(() => t.classList.remove("helpflash"), 2500);
+}
+let helpClick = false;
+document.addEventListener("pointerdown", ev => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.target.closest("#tab-info")) return;
+  const id = helpFor(ev.target);
+  if (!id) return;
+  ev.preventDefault(); ev.stopPropagation();
+  showHelp(id);            // before the flag, or its own tab click is swallowed
+  helpClick = true;
+}, true);
+// The click that follows, and a Mac's ctrl-click context menu, do nothing.
+for (const t of ["click", "contextmenu"])
+  document.addEventListener(t, ev => { if (helpClick) { ev.preventDefault(); ev.stopPropagation(); if (t === "click") helpClick = false; } }, true);
+
+$("skipmin").oninput = () => { const v = +$("skipmin").value; showSkipMin(v); send({cmd: "skip_min", min: v}); };
+$("holds").oninput = () => { const v = +$("holds").value; showHoldS(v); if (v >= 1) send({cmd: "hold", s: v}); };
+function addTyped() {
+  const v = parseFloat($("addmhz").value);
+  if (!(v >= 0.5 && v <= 1300)) { $("addmhz").focus(); return; }
+  send({cmd: "lockout_add", mhz: v});
+  $("addmhz").value = "";
+}
+$("add").onclick = addTyped;
+$("addmhz").onkeydown = e => { if (e.key === "Enter") addTyped(); };
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => { $("conn").textContent = "connected"; };
+  ws.onclose = () => { $("conn").textContent = "disconnected, retrying"; setTimeout(connect, 2000); };
+  ws.onmessage = ev => {
+    if (typeof ev.data !== "string") { play(ev.data); return; }
+    const m = JSON.parse(ev.data);
+    if (m.type === "hello") {
+      Object.assign(S, m);
+      drawPower(m.powered);
+      vfoRender();
+      $("sq").value = m.squelch; showSq(m.squelch);
+      $("hang").value = m.hang; showHang(m.hang);
+      $("vol").oninput();
+      drawHold(m.hold_modes, m.hold); $("holds").value = m.hold_s; showHoldS(m.hold_s);
+      const pg = m.page || {};
+      if (pg.volume != null) $("vol").value = pg.volume;
+      if (pg.tstep != null) { tstep = String(pg.tstep); localStorage.setItem("tstep", tstep); }
+      if (pg.showrej != null) $("showrej").checked = !!pg.showrej;
+      if (pg.voicefilt != null) $("voicefilt").value = pg.voicefilt;
+      $("heardchan").checked = !!pg.heardchan;
+      $("heardsort").value = pg.heardsort || "t-";
+      $("skipsort").value = pg.skipsort || "f+";
+      $("vol").oninput();
+      buildChain(m);
+      $("skipmin").value = m.skip_min; showSkipMin(m.skip_min);
+      drawStep();
+      drawRadios(m.radios, m.radio_id);
+      $("conn").textContent = m.radio_id ? "connected" : "choose a radio, then press Play";
+      S.program = m.program; S.program_run = m.program_run; drawProgram();
+      $("databox").hidden = !m.data_dir;
+      if (m.data_dir) $("datadir").value = m.data_dir;
+      if (m.recordings_dir && $("xrecdir")) $("xrecdir").value = m.recordings_dir;
+      drawBands(); drawLockouts(); drawHeard();
+      status(Object.assign({}, m, {mode: "scanning"}));   // draw at once, before any status
+    } else if (m.type === "status") status(m);
+    else if (m.type === "log") logRow(m);
+    else if (m.type === "heard") { S.heard = m.entries; drawHeard(); }
+    else if (m.type === "heard_note") {
+      const h = (S.heard || []).find(x => x.id === m.id);
+      if (h) { h.note = m.note; const tr = $("h-" + m.id); if (tr) drawNote(tr.children[6], m.note || "", ""); }
+    }
+    else if (m.type === "notice") $("conn").textContent = m.text;
+    else if (m.type === "program") { S.program = m.program; S.program_run = m.running; drawProgram(); }
+    else if (m.type === "radios") drawRadios(m.radios, m.radio_id);
+    // New radio: connect again for its groups and positions; the audio
+    // keeps playing (a reload would need another click on Play).
+    else if (m.type === "radio" || m.type === "data_dir") { ws.onclose = null; ws.close(); connect(); }
+    else if (m.type === "error") { console.warn(m.text); $("conn").textContent = m.text; }
+  };
+}
+// The radio picker: the radios plugged in, by model (never a serial).
+// None is chosen until one is picked here, unless the last one picked is
+// plugged in again.
+function drawRadios(list, cur) {
+  const sel = $("radiosel");
+  sel.innerHTML = "";
+  const none = document.createElement("option");
+  none.value = ""; none.textContent = list.length ? "Choose a radio" : "No radio found";
+  none.disabled = true;
+  sel.appendChild(none);
+  for (const r of list) {
+    const o = document.createElement("option");
+    o.value = r.id; o.textContent = r.label;
+    sel.appendChild(o);
+  }
+  sel.value = cur || "";
+}
+$("radiosel").onchange = e => { if (e.target.value) send({cmd: "radio", id: e.target.value}); };
+$("radiolook").onclick = () => send({cmd: "radios_refresh"});
+connect();
+</script>
+</body>
+</html>

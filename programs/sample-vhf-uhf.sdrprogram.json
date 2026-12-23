@@ -1,0 +1,35 @@
+{
+ "format": "sdrscannerpy-program",
+ "version": 1,
+ "name": "Sample: VHF and UHF calling and service channels (US)",
+ "created": "2026-12-22T00:00:00Z",
+ "modified": "2026-12-22T00:00:00Z",
+ "notes": "A starting point that works anywhere in the US: national calling frequencies from the ARRL band plans, the MURS channels, marine channels 16 and 9, the aeronautical emergency frequency, the ISS voice downlink, and the NOAA Weather Radio and FRS/GMRS groups scanned whole. Nothing local. Add the repeaters heard where you are from the Heard tab (right-click, Add to program), and remove what you do not want.",
+ "groups": ["noaa", "frs_gmrs"],
+ "picks": [
+  {"hz": 121500000, "mode": "AM", "name": "Aeronautical emergency (guard)", "source": "set",
+   "notes": "International air distress frequency. Usually silent; ELT tests and practice calls are heard briefly."},
+  {"hz": 144200000, "mode": "USB", "name": "2 m SSB calling", "source": "set",
+   "notes": "National SSB and weak-signal calling frequency."},
+  {"hz": 145670000, "mode": "NFM", "name": "D-STAR simplex calling", "digital": "DSTAR", "analog": false, "source": "set",
+   "notes": "Common D-STAR simplex calling frequency; dsd-neo starts in D-STAR mode."},
+  {"hz": 145800000, "mode": "NFM", "name": "ISS voice downlink", "source": "set",
+   "notes": "International Space Station: crew contacts with schools and amateurs, during passes of about ten minutes."},
+  {"hz": 146520000, "mode": "NFM", "name": "2 m national simplex calling", "source": "set"},
+  {"hz": 151820000, "mode": "NFM", "name": "MURS 1", "source": "set"},
+  {"hz": 151880000, "mode": "NFM", "name": "MURS 2", "source": "set"},
+  {"hz": 151940000, "mode": "NFM", "name": "MURS 3", "source": "set"},
+  {"hz": 154570000, "mode": "NFM", "name": "MURS 4 (blue dot)", "source": "set"},
+  {"hz": 154600000, "mode": "NFM", "name": "MURS 5 (green dot)", "source": "set"},
+  {"hz": 156450000, "mode": "NFM", "name": "Marine 9, boater calling", "source": "set"},
+  {"hz": 156800000, "mode": "NFM", "name": "Marine 16, distress, safety and calling", "source": "set"},
+  {"hz": 223500000, "mode": "NFM", "name": "1.25 m national simplex calling", "source": "set"},
+  {"hz": 432100000, "mode": "USB", "name": "70 cm SSB calling", "source": "set"},
+  {"hz": 441000000, "mode": "NFM", "name": "DMR simplex calling", "digital": "DMR", "analog": false, "source": "set",
+   "notes": "Common DMR simplex calling frequency (talkgroup 99); dsd-neo starts in DMR mode."},
+  {"hz": 446000000, "mode": "NFM", "name": "70 cm national simplex calling", "source": "set"}
+ ],
+ "skips": [
+  {"hz": 144390000, "why": "APRS data (North America): bursts all day, no voice"}
+ ]
+}

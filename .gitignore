@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+# The YAMNet model (tools/fetch_yamnet.sh) and dsd-neo (tools/fetch_dsd_neo.sh)
+sdrscannerpy/models/
+sdrscannerpy/bin/
+# Settings, the skip list, Heard and recordings live outside the repository,
+# in ~/.local/state/sdrscannerpy/ (scanner_server.py --state-dir).
+# Scratch notes that must never be committed. Field-survey write-ups and
+# unsanitized findings live in the author's private notebook instead.
+notes/

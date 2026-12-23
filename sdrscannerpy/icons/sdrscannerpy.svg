@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <!-- SDRScannerPy: a noise-floor trace with one signal peak, and the scan marker on it. -->
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="#1d2128"/>
+  <rect x="4" y="4" width="120" height="120" rx="24" fill="none" stroke="#2c323c" stroke-width="3"/>
+  <path d="M18 92 L30 90 L38 93 L46 89 L52 91 L58 86 L62 60 L64 34 L66 60 L70 86 L76 90 L84 88 L92 92 L100 89 L110 91"
+        fill="none" stroke="#5fb3ff" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+  <line x1="64" y1="22" x2="64" y2="106" stroke="#46d18a" stroke-width="3" stroke-dasharray="5 5" opacity="0.9"/>
+  <circle cx="64" cy="34" r="6" fill="#46d18a"/>
+  <line x1="18" y1="106" x2="110" y2="106" stroke="#8a95a3" stroke-width="3" stroke-linecap="round"/>
+</svg>

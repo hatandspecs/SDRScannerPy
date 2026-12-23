@@ -1,0 +1,36 @@
+# Python packages SDRScannerPy needs.
+#
+# Radios are reached through SoapySDR, which also needs a driver module for
+# each kind of radio. The RTL-SDR's comes from conda-forge, below; on Fedora
+# the system package rtl-sdr adds the udev rule that lets a user open the
+# dongle without root. For the SDRplay RSPduo, the module (SoapySDRPlay3) and
+# the system-wide SDRplay API service come from the companion repository
+# sdrplay-rspduo-fedora (install_sdrplay_fedora.sh), which builds the module
+# into its own env, sdrplay_rspduo. That env already holds everything below,
+# so the programs run from it today. A separate env named here takes over
+# once other radios are supported.
+#
+#   conda env create -f environment.yaml
+name: sdrscannerpy
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - soapysdr          # library and Python bindings
+  - soapysdr-module-rtlsdr   # RTL-SDR driver module (brings librtlsdr 2.0.3, which knows the Blog V4)
+  # The radios built in but not yet tested on hardware (devices.py); each
+  # is only a SoapySDR module, so a radio not plugged in costs nothing.
+  - soapysdr-module-airspy   # Airspy R2, Mini
+  - soapysdr-module-hackrf   # HackRF One
+  - soapysdr-module-lms7     # LimeSDR
+  - soapysdr-module-plutosdr # ADALM-Pluto
+  - soapysdr-module-bladerf  # bladeRF
+  - numpy
+  - scipy
+  - aiohttp           # the scanner's web page
+  - pytest
+  - pip
+  - pip:
+      # Only for --experimental or --experimental-classify (YAMNet voice and music
+      # detection). The model itself comes from tools/fetch_yamnet.sh.
+      - ai-edge-litert==2.5.0
