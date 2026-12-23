@@ -143,8 +143,10 @@ def test_voice_receiver_takes_8k_stereo_to_scanner_rate():
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             for i in range(0, len(stereo), 320):
                 s.sendto(stereo[i:i + 320].tobytes(), ("127.0.0.1", rx.port))
-        end = time.monotonic() + 5
-        while sum(map(len, got)) < AUDIO_RATE * 0.9 and time.monotonic() < end:
+        # Wait for all of it: the receiver thread may still be on the last
+        # packets when most have arrived (a busy CI runner showed 48 of 50).
+        end = time.monotonic() + 10
+        while sum(map(len, got)) < AUDIO_RATE - 400 and time.monotonic() < end:
             time.sleep(0.05)
         y = np.concatenate(got)
         assert abs(len(y) - AUDIO_RATE) < 400
