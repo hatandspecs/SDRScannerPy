@@ -486,3 +486,41 @@ def test_a_program_stop_hands_dsd_neo_its_filters_and_talkgroups():
     finally:
         d.close()
     assert not os.path.exists(path)
+
+
+def test_a_call_too_short_or_silent_to_hold_speech_is_not_kept(tmp_path):
+    # The decoder marked a weak DMR stop "voice decoded" on a 0.18 s clip
+    # peaking at 57 (2026-12-23). Such clips are deleted, and a stop whose
+    # only calls were those is not counted as voice.
+    import wave
+    import numpy as np
+    from scanner import Scanner, SimRadio, audible_call
+
+    def clip(name, seconds, peak):
+        a = (peak * np.sin(np.arange(int(8000 * seconds)) * 0.3)).astype(np.int16)
+        with wave.open(str(tmp_path / name), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000)
+            w.writeframes(a.tobytes())
+        return dict(file=name, seconds=round(seconds, 1))
+
+    short, quiet, good = clip("short.wav", 0.18, 15000), clip("quiet.wav", 2.0, 57), clip("good.wav", 2.0, 9000)
+    assert not audible_call(str(tmp_path / "short.wav"))
+    assert not audible_call(str(tmp_path / "quiet.wav"))
+    assert audible_call(str(tmp_path / "good.wav"))
+    assert audible_call(str(tmp_path / "missing.wav"))     # unreadable: kept, not guessed at
+
+    class D:
+        rec_dir, late, seq = str(tmp_path), [], 0
+
+    s = Scanner(SimRadio(tx=[]), enabled={"2m"})
+    s.digital = D()
+    assert s._audible_calls([short, quiet, good]) == [good]
+    assert not (tmp_path / "short.wav").exists() and not (tmp_path / "quiet.wav").exists()
+
+    # A late call that is real makes a "no voice" stop a voice one.
+    s.heard = [dict(type="log", id="a", f=453_000_000, why="time up; DMR, no voice decoded",
+                    digital=dict(voice=False))]
+    s._dig_stops = {1: "a"}
+    s.digital.late.append((1, [dict(good)]))
+    s.step()
+    assert s.heard[0]["digital"]["voice"] and s.heard[0]["why"] == "time up; DMR, voice decoded"

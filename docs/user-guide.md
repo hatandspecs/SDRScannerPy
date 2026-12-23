@@ -904,5 +904,7 @@ For discovery with digital voice from known repeaters only: those
 repeaters in the program with their digital modes, the P25 check on Try
 the decoder, the noise squelch on Pass over, and Wide signal on. To hunt
 for unknown DMR or NXDN instead, set the noise squelch to Try the decoder
-and read Heard afterward for channels that decoded voice. A call
-recording a fraction of a second long is a few frames, not speech.
+and read Heard afterward for channels that decoded voice. A decoded
+call recording shorter than half a second, or with nothing audible in it,
+is a few frames rather than a call: it is deleted, and a stop with only
+such calls counts as *no voice decoded*.

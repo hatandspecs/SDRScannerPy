@@ -508,8 +508,9 @@
         repeaters only, put those repeaters in the program with their digital modes, set the
         P25 check to Try the decoder, the noise squelch to Pass over, and turn Wide signal on.
         To hunt for unknown DMR or NXDN instead, set the noise squelch to Try the decoder and
-        read Heard afterward for channels that decoded voice. A call recording a fraction of a
-        second long is a few frames, not speech.</span></p>
+        read Heard afterward for channels that decoded voice.</span> A decoded call recording
+        shorter than half a second, or with nothing audible in it, is a few frames rather than a
+        call: it is deleted, and a stop with only such calls counts as <i>no voice decoded</i>.</p>
       <p><b>The program.</b> Right-click a row on Heard or Skip list to add it to the
         <i>Program</i> tab: frequencies with their mode and tone, groups to scan whole, and
         frequencies to pass over. <i>Scan this program</i> scans only those. Export saves it

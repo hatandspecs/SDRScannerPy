@@ -650,6 +650,43 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
   took the plan's band (so no digital hint). A pick's `digital` mode starts
   dsd-neo with that mode's flag (`trunk.MODE_FLAGS`); `analog` too makes it
   mixed (`_digital_or_analog`).
+- **The scan's place is `pos`, `served` and `pending` together**
+  (2026-12-23). Strongest first keeps `served` (stops made in this window)
+  and `pending` (the window's first-look hits still to visit); wherever
+  `pos` moves, call `_new_pass()` to clear both, and `_seat()` returns to
+  the pending window before anything else. A live run once sat in one
+  T-band window for good because `_seat` reset the pass while `pending`
+  still named it. A stop found by a priority look (`L["look"]`) never moves
+  `pos`, on lock or on release.
+- **Priority (2026-12-23).** Picks with `priority: true` become
+  `self.prio` (rebuilt by `_plan_priority` on every program change and
+  `_replan`), looked at from positions of their own (`plan_looks`, each pick
+  clear of the DC mask), not from the sweep's windows, every
+  `PRIORITY_EVERY_S` while sweeping. Active in Discovery + priority
+  (`priority_on`) or while the program runs (`_priority_active`). While
+  holding, picks in the window come from `_watch` and the rest from a
+  look-back in `_locked_step` (same antenna only, never on a digital stop);
+  `_take_over` switches at the next pause or at once (`preempt`), and
+  `_preemptible` excludes typed, sought, parked, held (paused) and priority
+  stops. The status message's `priority` is the summary; the held stop's
+  flag is `prio_stop`. Not yet tested against two keyed repeaters on the air.
+- **Wide signal check (2026-12-23).** `wide_spans` uses the median power
+  per 50 kHz block, so narrow carriers at block edges do not fake a wide
+  signal; `_wide_seen` joins pieces split by the DC mask and remembers
+  spans for `WIDE_KEEP_S`. The user's T-band crawl was digital TV channels
+  17 and 19, stopped on channel by channel at about 15 dB.
+- **Decoded calls shorter than `CALL_MIN_S` (0.5 s) or never louder than
+  `CALL_SILENT_PCM` are deleted** (2026-12-23, `audible_call`), and a stop
+  whose calls were all such is logged as no voice. Of 35 digital stops one
+  afternoon, the only two marked voice were single 0.18 s clips, one
+  silent. The cost: a real call cut to under half a second at release is
+  dropped too (see the dsd-neo.log entry above for how often calls are
+  cut). Analog recordings get the same treatment at `classify.SILENT_PCM`.
+- **`lock_events(s, t)` runs until radio time `t`**, not for `t` more
+  seconds; a second call with the same `t` does nothing.
+- **The page script can be syntax-checked with `gjs`** (no Node on this
+  machine): extract the `<script>` body to a file and run
+  `gjs -c "const GLib = imports.gi.GLib; new Function(new TextDecoder().decode(GLib.file_get_contents('page.js')[1]))"`.
 - **Live runs: give the server its own `--state-dir` and `--data-dir`**
   (as `~/sdrscannerpy-livetest-2026-12-22/`) and drive it over its
   WebSocket; a client must skip binary frames (audio). Results there.

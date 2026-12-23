@@ -43,6 +43,7 @@ import os
 import queue
 import threading
 import time
+import wave
 
 import numpy as np
 from scipy import signal
@@ -224,7 +225,13 @@ WIDE_KEEP_S = 120.0
 PRIORITY_EVERY_S = 2.0            # a look at the priority positions this often (radio time)
 PRIORITY_STALE_S = 2.5            # a priority hit not seen again in this long is dropped
 PREEMPT = ("pause", "now")        # take over at the held channel's next pause, or at once
-NONP25_WAIT_S = 1.0               # a noise handoff's protocols settle this long before the Non-P25 check reads them
+NONP25_WAIT_S = 1.0
+# A decoded call recording shorter than this, or never louder than
+# CALL_SILENT_PCM, is a few frames or muted ones, not speech: deleted, and
+# the stop is not counted as voice decoded on its account. The decoder
+# marked weak DMR stops "voice" on a 0.18 s clip peaking at 57 (2026-12-23).
+CALL_MIN_S = 0.5
+CALL_SILENT_PCM = 200               # a noise handoff's protocols settle this long before the Non-P25 check reads them
 WIDE_EDGE_HZ = 12_500             # a channel this close to a wide signal's edge is in it
 STOP_ORDER = ("next", "strongest")    # a look with several hits: the next in the scan direction, or the strongest
 TONE_WAIT_S = 1.5                 # a channel with a tone set must show it this soon
@@ -954,6 +961,21 @@ class SimRadio:
     def close(self):
         pass
 
+
+
+def audible_call(path):
+    """Whether a decoded call recording can hold speech: at least
+    CALL_MIN_S long and louder than CALL_SILENT_PCM somewhere. One that
+    cannot be read counts as audible, so nothing is deleted on a guess."""
+    try:
+        with wave.open(path) as w:
+            n, rate, width = w.getnframes(), w.getframerate(), w.getsampwidth()
+            if width != 2 or not rate:
+                return True
+            a = np.frombuffer(w.readframes(n), np.int16)
+    except (OSError, EOFError, wave.Error):
+        return True
+    return n / rate >= CALL_MIN_S and a.size > 0 and int(np.abs(a.astype(np.int32)).max()) > CALL_SILENT_PCM
 
 
 def plan_looks(bands):
@@ -3627,8 +3649,14 @@ class Scanner:
 
     def _release(self, why):
         L = self.locked
+        calls = None
         if L.get("digital"):
             self.digital.end()
+            if hasattr(self.digital, "recorded"):
+                raw = self.digital.recorded()
+                calls = self._audible_calls(raw)
+                if raw and not calls:
+                    L["voiced"] = False             # a few frames, not a call
             # Left like a timed hold's channel, so the others get a look; a
             # system that gave no voice at all, longer.
             home = L["home"]
@@ -3709,7 +3737,6 @@ class Scanner:
             log.update(digital=d, talkgroups=L["tgs"], why=f"{why}; {what}")
             if L.get("tg_ids"):
                 log["talkgroup_ids"] = sorted(L["tg_ids"])[:64]
-            calls = self.digital.recorded() if hasattr(self.digital, "recorded") else []
             if calls:
                 # dsd-neo's per-call recordings, in recordings/digital/.
                 for c in calls:
@@ -3732,6 +3759,24 @@ class Scanner:
             self._new_pass()
         self._seat()
 
+    def _audible_calls(self, calls):
+        """The calls whose recordings can hold speech (audible_call); the
+        rest are deleted."""
+        d = getattr(self.digital, "rec_dir", None)
+        if not d:
+            return list(calls)
+        kept = []
+        for c in calls:
+            path = os.path.join(d, c["file"])
+            if audible_call(path):
+                kept.append(c)
+            else:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        return kept
+
     def _late_calls(self):
         """Calls dsd-neo published while it was being stopped (see
         trunk.Digital.end): add them to their stop's Heard entry."""
@@ -3740,10 +3785,14 @@ class Scanner:
             seq, calls = self.digital.late.pop(0)
             hid = self._dig_stops.pop(seq, None)
             h = next((h for h in self.heard if h.get("id") == hid), None) if hid else None
-            if h is None:
+            calls = self._audible_calls(calls)
+            if h is None or not calls:
                 continue
             for c in calls:
                 c["path"] = os.path.join(self.digital.rec_dir, c["file"])
+            if h.get("digital") and not h["digital"].get("voice"):
+                h["digital"]["voice"] = True        # the call came after the stop ended
+                h["why"] = h["why"].replace(", no voice decoded", ", voice decoded")
             h.setdefault("calls", []).extend(calls)
             h["calls_dir"] = self.digital.rec_dir
             vt = voice_type(h)
