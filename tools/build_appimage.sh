@@ -88,7 +88,10 @@ echo "== AppDir top"
 install -m 755 "$ROOT/appimage/AppRun" "$APPDIR/AppRun"
 cp "$ROOT/appimage/sdrscannerpy.desktop" "$APPDIR/"
 cp "$ROOT/sdrscannerpy/icons/sdrscannerpy.svg" "$APPDIR/"
-ln -sf sdrscannerpy.svg "$APPDIR/.DirIcon"
+# .DirIcon must be a PNG (appimagetool warns it will refuse anything
+# else): appimage/sdrscannerpy.png, the SVG rendered at 256 px.
+cp "$ROOT/appimage/sdrscannerpy.png" "$APPDIR/"
+ln -sf sdrscannerpy.png "$APPDIR/.DirIcon"
 
 # dsd-neo unpacks with 0700 folders; whoever runs the AppImage must read them.
 chmod -R a+rX "$APPDIR"
