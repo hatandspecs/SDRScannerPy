@@ -2344,7 +2344,17 @@ class Scanner:
     def step(self):
         """One window of sweep, or one 50 ms block while locked."""
         while not self.cmds.empty():
-            self._apply(*self.cmds.get())
+            name, kw = self.cmds.get()
+            try:
+                self._apply(name, kw)
+            except (KeyError, TypeError, ValueError) as e:
+                # A malformed command (a missing or wrong argument) is the
+                # page's mistake, not the radio's: drop it and say so. Left
+                # to the loop it counted as a radio error, and three in a
+                # row reopened the device.
+                why = f"missing {e}" if isinstance(e, KeyError) else str(e)
+                print(f"command {name!r} not applied: {why}", flush=True)
+                self.on_log(dict(type="error", text=f"Command {name!r} not applied: {why}"))
         if getattr(self.digital, "late", None):
             self._late_calls()
         if not self.powered or (self.paused and not self.locked) or not self.windows:

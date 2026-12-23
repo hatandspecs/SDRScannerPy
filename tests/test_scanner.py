@@ -1236,3 +1236,34 @@ def test_status_carries_the_activity_strip():
     st = next(m["strip"] for m in got if "strip" in m)
     assert st["hi"] - st["lo"] > 1e6 and len(st["occ"]) == len(st["age"]) == 280
     assert st["lo"] < st["center"] < st["hi"]
+
+
+def test_a_malformed_command_is_dropped_and_is_not_a_radio_error():
+    """A command missing an argument, or with a bad one, used to raise out
+    of step() into run()'s radio-error handling: three in a row reopened
+    the device. Now it is dropped, the page is told, and the scan goes on."""
+    import threading
+    logs = []
+    radio = SimRadio(tx=[])
+    reopened = []
+    radio.reopen = lambda: reopened.append(1)
+    statuses = []
+    s = Scanner(radio, enabled={"2m"}, on_log=logs.append, on_status=statuses.append)
+    for _ in range(3):
+        s.command("pause")                       # needs on=
+    s.command("tune", mhz="not a number")
+    s.command("squelch", db=12)                  # a good one after them still applies
+    stop = threading.Event()
+    t = threading.Thread(target=s.run, args=(stop,), daemon=True)
+    t.start()
+    end = time.monotonic() + 10
+    while s.squelch_db != 12 and time.monotonic() < end:
+        time.sleep(0.05)
+    stop.set()
+    t.join(5)
+    errors = [m["text"] for m in logs if m.get("type") == "error"]
+    assert s.squelch_db == 12
+    assert sum("'pause' not applied: missing 'on'" in e for e in errors) == 3, errors
+    assert any("'tune' not applied" in e for e in errors), errors
+    assert not any(str(m.get("text", "")).startswith("Radio error") for m in statuses)
+    assert not reopened
