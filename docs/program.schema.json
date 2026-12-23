@@ -152,6 +152,10 @@
           "type": "boolean",
           "description": "With digital set: analog voice shares the channel too, as on a System Fusion repeater in automatic mode. Absent: false"
         },
+        "priority": {
+          "type": "boolean",
+          "description": "Watched in Discovery + priority and while the program runs: looked at every 2 seconds, and takes over another stop when active. Absent: false"
+        },
         "code": {
           "$ref": "#/$defs/code",
           "description": "The access code it must carry; needs mode NFM, and the digital mode's family when set. Absent: any code"

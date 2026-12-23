@@ -81,7 +81,7 @@ app sweep 0.8 s (1.34 s before). The first sweep of a run is slower,
 | `sdrscannerpy/demod.py` | `Channelizer` and `ChannelDemod` (NFM, AM, WFM, LSB, USB) |
 | `sdrscannerpy/quality.py` | Noise squelch and P25 detection for a held NFM channel |
 | `sdrscannerpy/tones.py` | CTCSS tone detection, for the tone readout and tone squelch |
-| `sdrscannerpy/activity.py` | The activity map: busy counts, peak level and last-heard time per 2.5 kHz cell of everything the sweep saw, its hot spots, and saving it between runs |
+| `sdrscannerpy/activity.py` | The activity map: busy counts, peak level and last-heard time per 2.5 kHz cell of everything the sweep saw (and the watch while holding, `Scanner._watch`), its hot spots, and saving it between runs |
 | `tools/activity_report.py` | Lists the activity map's hot spots, on the band plan's grid or off it |
 | `sdrscannerpy/audiofeat.py` | Experimental static and non-P25 digital checks: spectral flatness and level spread of the audio |
 | `sdrscannerpy/classify.py` | YAMNet speech and music check (experimental) and the recorder; the model loads on first use |

@@ -358,6 +358,22 @@ def test_strongest_first_does_not_starve_a_weaker_station():
     assert seq[:2] == [147_300_000, 145_100_000], seq
 
 
+def test_strongest_first_moves_on_from_a_window_that_stays_busy():
+    # 145.500 keys up after the first look at its window has stopped on
+    # 145.100. Strongest first visits only what that first look found, so
+    # the scan goes on to 70 cm; 145.500 waits for the next sweep. Taking
+    # every new hit instead held a busy window for good (2026-12-23).
+    tx = [(145_100_000, "NFM", 1.0, 0.0, 0.0, 0.05),
+          (145_500_000, "NFM", 1.0, 0.0, 3.0, 0.05),
+          (443_000_000, "NFM", 1.0, 0.0, 0.0, 0.05)]
+    s = Scanner(SimRadio(tx=tx), enabled={"2m", "70cm"})
+    s.command("stop_order", mode="strongest")
+    s.command("hold", mode="timed", s=4)
+    s.command("scan", dir=1, cont=True)
+    seq = [l["f"] for l in lock_events(s, 12)]
+    assert seq[:2] == [145_100_000, 443_000_000], seq
+
+
 def test_a_seek_stops_on_the_next_signal_whatever_the_stop_order():
     tx = [(145_100_000, "NFM", 1.0, 0.0, 0.0, 0.01),
           (147_300_000, "NFM", 1.0, 0.0, 0.0, 0.05)]
@@ -379,6 +395,109 @@ def test_the_stop_order_is_saved_and_a_bad_one_ignored(tmp_path):
     s.command("stop_order", mode="strongest")
     s.step()
     assert Scanner(SimRadio(tx=[]), settings_path=p).stop_order == "strongest"
+
+
+def test_a_hold_watches_the_rest_of_the_window():
+    # Held on 146.940 by hand. 147.300 is in the same window and is listed,
+    # with the stronger of two first; 443.000 is outside it and is not.
+    from activity import CELL_HZ, LO_HZ
+    tx = [(146_940_000, "NFM", 1.0, 0.0, 0.0, 0.05),
+          (147_300_000, "NFM", 1.0, 0.0, 0.0, 0.02),
+          (145_300_000, "NFM", 1.0, 0.0, 0.0, 0.04),
+          (443_000_000, "NFM", 1.0, 0.0, 0.0, 0.05)]
+    got = []
+    s = Scanner(SimRadio(tx=tx), enabled={"2m", "70cm"}, on_status=got.append)
+    s.command("tune", mhz=146.94)
+    s.step()
+    assert s.locked and s.locked["f"] == 146_940_000
+    cell = lambda f: (f - LO_HZ) // CELL_HZ
+    looks_held, looks_other = s.activity.looks[cell(146_940_000)], s.activity.looks[cell(147_300_000)]
+    lock_events(s, 3)
+    assert s.locked and s.locked["f"] == 146_940_000
+    watch = next(m["watch"] for m in reversed(got) if m.get("mode") == "locked")
+    assert [w["f"] for w in watch] == [145_300_000, 147_300_000], watch
+    assert watch[0]["group"] == s.chan[145_300_000]["group"]
+    # The map keeps filling during the hold, except at the held channel.
+    assert s.activity.looks[cell(147_300_000)] >= looks_other + 4
+    assert s.activity.looks[cell(146_940_000)] == looks_held
+
+
+def test_a_hold_watches_found_nothing_when_the_window_is_quiet():
+    s = Scanner(SimRadio(tx=[(146_940_000, "NFM", 1.0, 0.0, 0.0, 0.05)]), enabled={"2m"})
+    s.command("tune", mhz=146.94)
+    lock_events(s, 2)
+    assert s.locked and s.locked.get("watch") == []
+
+
+def test_wide_spans_finds_a_wide_signal_and_not_busy_channels():
+    from scanner import wide_spans
+    fs, n = 8_000_000, 8192
+    freqs = np.linspace(-fs / 2, fs / 2, n, endpoint=False) + 500e6
+    rng = np.random.default_rng(3)
+    psd = rng.exponential(1.0, n) / 8 + 1.0                 # a flat noise floor
+    tv = (freqs > 497e6) & (freqs < 499.5e6)                # 2.5 MHz of one wide signal
+    psd[tv] *= 30
+    for f in np.arange(501e6, 503e6, 25e3):                 # every other channel keyed, 80 at once
+        psd[np.abs(freqs - f) < 4e3] *= 300
+    whole, parts = wide_spans(freqs, psd, 500e6, 150_000, 3_500_000)
+    assert len(whole) == 1 and abs(whole[0][0] - 497e6) < 60e3 and abs(whole[0][1] - 499.5e6) < 60e3
+    assert parts == []
+
+
+def test_wide_signal_check_passes_over_a_tv_channel_and_keeps_a_real_signal():
+    # A digital TV channel across 500 to 506 MHz: every 12.5 kHz channel in
+    # it reads above the squelch. Off, the scan crawls through them; on, it
+    # passes over them and stops on the real station beside them.
+    tx = [(503_000_000, "WIDE", 1.0, 0.0, 0.0, 0.01),
+          (509_500_000, "NFM", 2.0, 4.0, 3.0, 0.05)]
+    for on, inside in ((False, True), (True, False)):
+        s = Scanner(SimRadio(tx=tx), enabled={"t_band"})
+        s.command("check", name="wide", on=on)
+        s.command("hold", mode="timed", s=2)
+        s.command("scan", dir=1, cont=True)
+        fs = [l["f"] for l in lock_events(s, 8)]
+        assert any(500e6 <= f <= 506e6 for f in fs) == inside, (on, fs)
+        if on:
+            assert 509_500_000 in fs, fs
+            lo, hi, _ = s.wide[0]
+            assert lo < 500.1e6 and hi > 505.9e6, s.wide
+
+
+def test_a_skip_list_range_skips_every_channel_in_it():
+    tx = [(145_200_000, "NFM", 1.0, 0.0, 0.0, 0.05),       # inside the range
+          (147_300_000, "NFM", 1.0, 0.0, 0.0, 0.05)]       # outside it
+    s = Scanner(SimRadio(tx=tx), enabled={"2m"})
+    s.command("lockout_add", mhz=145.0, to_mhz=145.5)
+    s.command("hold", mode="timed", s=2)
+    s.command("scan", dir=1, cont=True)
+    fs = {l["f"] for l in lock_events(s, 8)}
+    assert 147_300_000 in fs and 145_200_000 not in fs, fs
+    assert s.is_locked_out(145_000_000) and s.is_locked_out(145_500_000)
+    assert not s.is_locked_out(145_520_000)
+    r = [lo for lo in s.lockouts if lo.get("to_mhz")]
+    assert len(r) == 1 and r[0]["mhz"] == 145.0 and r[0]["to_mhz"] == 145.5 and r[0]["by"] == "you"
+
+
+def test_range_entries_are_noted_removed_and_imported_apart_from_a_frequency():
+    s = Scanner(SimRadio(tx=[]), enabled={"2m"})
+    s.command("lockout_add", mhz=145.0, to_mhz=145.5)
+    s.command("lockout_add", mhz=145.0)                   # inside the range: already covered
+    s.command("lockout_add", mhz=147.0)
+    s.command("lockout_add", mhz=150.0, to_mhz=149.0)      # either order
+    s.command("lockout_add", mhz=145.0, to_mhz=145.0)      # not a range: dropped, reported
+    s.step()
+    added = sorted((lo["mhz"], lo.get("to_mhz")) for lo in s.lockouts if lo.get("by") == "you")
+    assert added == [(145.0, 145.5), (147.0, None), (149.0, 150.0)], added
+    s.command("lockout_note", mhz=145.0, to_mhz=145.5, note="TV channel")
+    s.command("unlockout", mhz=147.0)
+    s.step()
+    you = {(lo["mhz"], lo.get("to_mhz")): lo for lo in s.lockouts if lo.get("by") == "you"}
+    assert set(you) == {(145.0, 145.5), (149.0, 150.0)} and you[(145.0, 145.5)]["note"] == "TV channel"
+    s.command("lockout_import", entries=[dict(mhz=488.0, to_mhz=494.0, why="TV 17"),
+                                         dict(mhz=500.0, to_mhz=2000.0)])  # beyond the tuner
+    s.step()
+    got = [lo for lo in s.lockouts if lo.get("by") == "import"]
+    assert [(lo["mhz"], lo["to_mhz"]) for lo in got] == [(488.0, 494.0)]
 
 
 def test_tune_finds_group_and_mode():

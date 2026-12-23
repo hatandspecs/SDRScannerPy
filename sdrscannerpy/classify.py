@@ -45,6 +45,11 @@ MUSIC_SPAN = ("Pop music", "Scary music")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+
+# A recording whose loudest sample is no more than this (of 32767) holds
+# nothing to hear, and is not kept.
+SILENT_PCM = 3
+
 class Yamnet:
     def __init__(self, model_dir):
         from ai_edge_litert.interpreter import Interpreter
@@ -168,7 +173,10 @@ class Experiment:
         if self.sync:
             self._drain()
         if self.wav:
-            self.wav.writeframes((np.clip(a * 0.5, -1, 1) * 32767).astype("<i2").tobytes())
+            pcm = (np.clip(a * 0.5, -1, 1) * 32767).astype("<i2")
+            self.wav.writeframes(pcm.tobytes())
+            if len(pcm):
+                self.wav_peak = max(self.wav_peak, int(np.abs(pcm.astype(np.int32)).max()))
 
     def verdict(self, L):
         """The sound check that fires on this hold, as (class, reason), or
@@ -207,6 +215,15 @@ class Experiment:
         if self.wav:
             self.wav.close()
             self.wav = None
+            if self.wav_peak <= SILENT_PCM:
+                # Nothing to hear: a stop the checks released before it
+                # played, or one muted from start to end. Not kept, so the
+                # recordings folder holds only what can be listened to.
+                try:
+                    os.remove(os.path.join(self.wav_dir, self.wav_name))
+                except OSError:
+                    pass
+                return
             log["recording"] = self.wav_name      # the Heard entry names its file
             log["recording_dir"] = self.wav_dir
             log["recording_path"] = os.path.join(self.wav_dir, self.wav_name)
@@ -225,6 +242,7 @@ class Experiment:
         self.wav.setnchannels(1)
         self.wav.setsampwidth(2)
         self.wav.setframerate(AUDIO_RATE)
+        self.wav_peak = 0
 
     INDEX_COLS = ["file", "mhz", "group", "mode", "seconds", "peak_db",
                   "voice", "music", "top", "ended", "label",
