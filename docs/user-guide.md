@@ -11,8 +11,11 @@ The [README](../README.md) has the overview and the quick start;
 
 ## The page
 
-**Left panel.** The frequency display (VFO) and its readout, the
-transport buttons, and Settings. Hold spans the full width above the
+**Left panel.** Top to bottom, in the order an operator reaches for
+them: the frequency display (VFO), the activity strip and the readout;
+the transport buttons; volume, master squelch and the tuning step;
+**Scanner behavior**; the **Signal chain**; and **Recordings and data**.
+Hold spans the full width above the
 transport buttons, and Add to skip list and Skip the full width
 below them, so each is a straight move up or down from any transport
 button. The space bar presses Hold, except while typing in a box or the
@@ -42,15 +45,31 @@ frequency.
   | Button | Action |
   |---|---|
   | ▶ Play / ■ Stop | Radio on and off. The server starts with the radio off |
-  | Hold | Stop scanning and hold the frequency playing now. The signal chain's checks leave that stop alone, even one still deciding, and a check that fires leaves a note instead; P25 still goes to the decoder when the Decoder row is on. Hold off carries on scanning; with nothing stopped, Hold pauses the scan |
+  | Hold | Stop scanning and hold the frequency playing now. The signal chain's checks leave that stop alone, even one still deciding, and a check that fires leaves a note instead; P25 still goes to the decoder when the Decoder row is on, and a program pick with a digital mode still goes to it in that mode. A mixed pick still turns from digital to analog and back, and the stop that begins is held too. Hold off carries on scanning; with nothing stopped, Hold pauses the scan |
   | ◀ / ▶ | Find the next signal down or up, and hold it. The skip list and temporary skips still apply, but the signal chain's checks leave the stop alone, as they do a frequency tuned by hand; press again for the next one |
   | ◀◀ / ▶▶ | Scan continuously down or up |
   | Skip for *t* | Leave this channel and resume; it is passed over for *t*, the *Temporary skip* setting (1 minute to 2 hours) |
   | Add to skip list | Skip this frequency permanently and resume |
 
-- **Settings.** Volume, master squelch, hang time, the temporary-skip
-  time and whether temporary skips count down only while the radio runs
-  (the default) or always, by the clock, and the **Signal chain**: every
+- **Also on.** While a channel plays, the line under the signal level lists
+  up to six other signals in the tuner's window that a scan would stop on,
+  strongest first, with their group and level. The radio receives the
+  whole window while holding, so the scanner looks at it twice a second
+  on samples it is already reading: no radio time, no gap in the audio.
+  The activity strip and map keep filling during the hold too, except at
+  the held channel itself. Signals outside the window are not seen until
+  the scan moves on.
+
+- **Scanner behavior.** What is scanned (Discovery, Discovery + priority
+  or Program, and Find off-grid signals; with priority, when a priority
+  channel takes over), which signal a look stops on when it finds several
+  (Next in order, the default, or Strongest first, which then visits the
+  weaker ones it went past before moving on; ◀ / ▶ always find the next
+  signal), how long a stop lasts (When a signal
+  is found, its seconds, and the hang time), and skipping: the
+  temporary-skip time and whether temporary skips count down only while
+  the radio runs (the default) or always, by the clock.
+- **Signal chain.** Every
   check a stop meets, grouped by the question it answers, from the most
   certain (a frequency, a modulation signature) to the most a matter of
   opinion (a sound classifier). Each row shows when it runs. Each check
@@ -70,7 +89,7 @@ frequency.
   | Decoder | where Try the decoder sends a stop | not a check: the switch for where checks set to *Try the decoder* send a stop, and for program picks with a digital mode. On: they go to dsd-neo. Off: those play and classify instead | no actions |
   | P25 check | narrow FM, first 0.5 s | a P25 Phase 1 channel (System Fusion's C4FM looks the same) | 10 minutes |
   | Noise squelch | narrow FM, first 0.5 s | audio that is only noise, no FM quieting. Digital signals read as noise too, hence *Try the decoder* | 1 minute, doubled each time in a row, up to 30 |
-  | Non-P25 digital (experimental) | 2 s | a steady, loud digital buzz that is not P25 (DMR or NXDN, most likely) | 10 minutes |
+  | Non-P25 digital (experimental) | 2 s; or a second after dsd-neo's first sync on a stop the noise squelch handed over | a steady, loud digital buzz that is not P25 (DMR or NXDN, most likely), or a handed-over stop dsd-neo names only as protocols other than P25 | 10 minutes |
   | Trunked control channel | once dsd-neo reports a control channel | a trunked system's control channel, which carries data and no voice. Not checked on a frequency tuned by hand, a program pick with a digital mode, while held, or while a call is being decoded. *Follow its calls* is this check's Play and classify: it stays and follows each call to its voice channel | 5 minutes |
   | **Is it a real signal, or junk?** | | | |
   | Static (experimental) | 2 s | flat, steady audio with no FM quieting | 30 minutes |
@@ -182,9 +201,12 @@ frequency.
   program* (a skip of that tone or code only), or *Skip ... in program,
   everything there*. On a digital stop's row, the menu also adds or
   excludes each talkgroup dsd-neo decoded on it. With the radio stopped, tuning turns it on. Enter or
-  clicking away saves it, Escape cancels. Stops the noise squelch or P25
-  check released before they were heard are "checked out" and hidden
-  unless *Show checked out* is ticked; the tab counts both. A stop that
+  clicking away saves it, Escape cancels. Stops a signal-chain check
+  released before they played (the noise squelch, the P25 check, static,
+  non-P25 digital, or a tone or code the program does not play) are
+  "checked out": hidden unless *Show checked out* is ticked, then listed
+  dimmed with the check's reason. The tab counts both. Stops the sound
+  checks released after playing are not checked out. A stop that
   carried voice says what kind beside its group: *voice analog* (played,
   and the speech classifier scored it 0.5 or more), *possible voice*
   (no classifier score, but a bursty level, a spread of 4 dB or more:
@@ -201,9 +223,19 @@ frequency.
   each call under `calls`).
 - **Skip list.** Every skipped frequency, as the same tree, with its
   reason, a note, and a delete button. Click the description to write a
-  note. A frequency outside every group is listed under Other.
+  note. A frequency outside every group is listed under Other. The box
+  at the top takes one frequency (`146.52`) or a range (`488-494`, or
+  `488 to 494`): a range skips every channel from the first frequency to
+  the second, and shows as a red bar along the bottom of the activity
+  strip. A range is listed under the group of its first frequency, and
+  exports and imports with its end as `to_mhz`.
 - **Right-click** a row on Heard or the Skip list for *Add to program* or
   *Add to program's skips*.
+- **Right-click a play button** on Heard for *Show in folder*, which opens
+  the file manager on the recording's folder with the file selected (any
+  file manager that offers the desktop's FileManager1 service: Files,
+  Dolphin, Nemo, Caja, Thunar; otherwise the folder opens without a
+  selection), or *Copy file path*. The button briefly says what happened.
 - **Export and Import**, on both tabs. Export writes the list to a JSON
   file through the browser's save dialog (a download where the browser
   has none); Import reads one through a file picker and merges it:
@@ -414,7 +446,8 @@ fresh clone keeps them.
 
 The **data folder**, `~/sdrscannerpy/`, holds what the scanner builds up:
 Heard, the skip list, the program, the activity map, and the recordings in
-`~/sdrscannerpy/audio_recordings/`. Settings, at the end, has
+`~/sdrscannerpy/audio_recordings/`. Recordings and data, at the end of
+the left panel, has
 **Data folder (Heard, skip list, program)**: type a folder and press Set
 (or Enter). A folder that already holds the scanner's files is opened, and
 its Heard, skip list and program replace the ones shown. An empty folder
@@ -612,7 +645,8 @@ written or read by hand or by another tool.
 | Edit a pick | Its name, mode, digital mode and *+analog*, tone (empty: any), access code (`NAC 293`, `CC 1`, `RAN 12`; empty: any), talkgroups (separated by commas; empty: every one) and notes, in the row. Changing the mode or digital mode marks it *set* rather than *observed*. A refused edit (a code out of range, a tone or code another pick there already has) says why and puts the box back |
 | Edit a skip | Its digital mode, tone, access code and talkgroups narrow it: with none set it passes the frequency over; with some, only what they match. Talkgroups on a skip mute those calls and leave the channel playing |
 | Scan whole groups | *Use the checked groups* makes the program's groups the ones checked on Bands to scan; the × beside each takes it out |
-| Scan it | **Scan: Program** in the left panel (or **Scan this program** on the tab); **Scan: Discovery (groups)** goes back to the checked groups. Program scans only the picks, each in its own mode, and the program's groups, passing over its skips and the skip list. The checked groups and off-grid discovery wait until it is off. Remembered across restarts |
+| Mark priority channels | Tick *Priority* at the start of a pick's row. Priority picks are watched in **Scan: Discovery + priority** and in **Scan: Program**: a look every 2 seconds while scanning, and they take over another channel when active (**When a priority channel is active**: at the next pause, the default, or at once). The line under the setting counts the picks and the tuner positions a look takes. A priority stop is tagged *priority* in Heard and in the Now panel |
+| Scan it | **Scan: Program** in the left panel (or **Scan this program** on the tab); **Scan: Discovery** goes back to the checked groups, and **Scan: Discovery + priority** scans them with the priority picks watched. Program scans only the picks, each in its own mode, and the program's groups, passing over its skips and the skip list. The checked groups and off-grid discovery wait until it is off. Remembered across restarts |
 | Keep or share a copy | **Export** saves it as a `.sdrprogram.json` file |
 | Start from the sample | **Load** `programs/sample-vhf-uhf.sdrprogram.json` from the repository: national VHF and UHF calling and service channels for the US, no local frequencies |
 | Use another | **Load** reads a program file and replaces this one, after asking; a file that is not a valid program is refused with the reason, and the current one is kept. **New** starts an empty one, after asking |
@@ -639,7 +673,7 @@ pick's **digital mode** changes what happens on a digital channel:
 | Pick | On a stop |
 |---|---|
 | Digital mode set, *analog* off | Straight to dsd-neo, started for that mode alone, without the half second to two seconds the checks listen first |
-| Digital mode set, *analog* on (a System Fusion repeater in automatic mode, which carries both) | Played as analog FM. When the P25 detector (it sees System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, dsd-neo takes it in the pick's mode. When the digital voice stops and analog voice comes back, that stop ends and an analog one begins on the same channel |
+| Digital mode set, *analog* on (a System Fusion repeater in automatic mode, which carries both) | Played as analog FM. When the P25 detector (it sees System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, dsd-neo takes it in the pick's mode. When the digital voice stops, the decoder has stopped syncing (a DMR repeater sends idle frames for some seconds after a call) and analog voice comes back, that stop ends and an analog one begins on the same channel. Mark a pick mixed only when it really carries analog: a DMR-only repeater marked mixed can turn analog between calls where the decoder's log is unavailable |
 | No digital mode | As in discovery: the checks decide, dsd-neo tries every mode |
 
 A pick added from Heard takes its digital mode from the voice dsd-neo
@@ -853,3 +887,32 @@ script checks it against the release's SHA-256 and deletes a mismatch):
 ```bash
 cd ~/git_repos/SDRScannerPy && tools/fetch_dsd_neo.sh
 ```
+
+### Avoiding false syncs
+
+dsd-neo in its automatic mode tries every protocol it knows. Given hiss,
+analog voice or a TV channel, it often reports a moment of NXDN, dPMR or
+DMR sync and then decodes nothing. Heard shows that as a protocol list
+such as *NXDN, dPMR* or *DMR, NXDN, dPMR* with *no voice decoded*, and no
+access code or one read only a few times. A real system shows one
+protocol and its access code read again and again.
+
+The routes into the decoder differ in how often they bring in false
+syncs:
+
+| Route | False syncs | Setting |
+|---|---|---|
+| P25 check, Try the decoder | Rare: it recognizes the P25 pattern before handing over | Leave on |
+| Program pick with a digital mode | None from other protocols: dsd-neo starts in that mode alone | The way to listen to a known DMR or System Fusion repeater |
+| Noise squelch, Try the decoder | Most of them: every strong stop that reads as hiss goes to dsd-neo in automatic mode | Pass over where little DMR or NXDN is on the air, or once those systems are in the program |
+| Non-P25 digital, Pass over or Temporary skip | Ends a false-sync stop about a second after dsd-neo names only non-P25 protocols; ends real DMR and NXDN stops the same way | When DMR and NXDN outside the program are not wanted |
+| Wide signal on | Removes the stops inside TV channels, each a chance for a false sync | On, especially with UHF T-band checked |
+
+For discovery with digital voice from known repeaters only: those
+repeaters in the program with their digital modes, the P25 check on Try
+the decoder, the noise squelch on Pass over, and Wide signal on. To hunt
+for unknown DMR or NXDN instead, set the noise squelch to Try the decoder
+and read Heard afterward for channels that decoded voice. A decoded
+call recording shorter than half a second, or with nothing audible in it,
+is a few frames rather than a call: it is deleted, and a stop with only
+such calls counts as *no voice decoded*.

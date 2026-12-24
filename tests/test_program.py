@@ -275,9 +275,9 @@ def test_by_hand_and_whole_groups(tmp_path):
     assert "digital" not in s.program["picks"][1]
 
 
-def hinted(tmp_path, tx, pick):
+def hinted(tmp_path, tx, pick, d=None):
     from test_scanner import FakeDigital
-    d = FakeDigital(talk=(0.0, 0.0))
+    d = d or FakeDigital(talk=(0.0, 0.0))
     s = Scanner(SimRadio(tx=tx), enabled={"vhf_high"}, digital=d,
                 heard_path=str(tmp_path / "heard.json"), settings_path=str(tmp_path / "s.json"))
     s.command("hold", mode="until_quiet", s=10)
@@ -324,6 +324,77 @@ def test_a_mixed_pick_plays_analog_and_decodes_digital(tmp_path):
     assert s.locked["via"] == "analog after digital"
     ended = [m for m in logs if m.get("type") == "log"]
     assert any(m["why"].startswith("analog voice after digital") for m in ended)
+
+
+def syncing(until):
+    """dsd-neo syncing on frames (a DMR repeater's idle ones) for `until`
+    seconds of the stop's audio, with no voice."""
+    from test_scanner import FakeDigital
+
+    class Syncing(FakeDigital):
+        sync_n = 0
+
+        def read_codes(self):
+            if self.t < until:
+                self.sync_n += 1
+    return Syncing(talk=(0.0, 0.0))
+
+
+# Four-level FSK for 3 s takes the stop to dsd-neo; then a quieted FM
+# carrier, as a DMR repeater's idle frames read to the FM checks.
+DMR_HANG_TX = [(154_000_000, "P25", 3.0, 1000.0, 0.0, 0.05),
+               (154_000_000, "NFM", 1000.0, 1.0, 3.0, 0.05)]
+DMR_MIXED = dict(hz=154_000_000, mode="NFM", digital="DMR", analog=True)
+
+
+def back_to_analog_at(s, end=14):
+    """The radio time the mixed check turned a held stop back to analog
+    (unheld, a stop with no voice ends as quiet first)."""
+    while not (s.locked and s.locked.get("digital")) and s.clock < 5:
+        s.step()
+    s.command("pause", on=True)
+    was = True
+    while s.clock < end:
+        s.step()
+        dig = bool(s.locked and s.locked.get("digital"))
+        if was and not dig and s.locked and s.locked.get("via") == "analog after digital":
+            return s.clock
+        was = dig
+    return None
+
+
+def test_a_mixed_pick_stays_digital_while_dsd_neo_still_syncs(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    s, d = hinted(tmp_path / "a", DMR_HANG_TX, DMR_MIXED, syncing(0.0))
+    quick = back_to_analog_at(s)
+    s, d = hinted(tmp_path / "b", DMR_HANG_TX, DMR_MIXED, syncing(6.0))
+    late = back_to_analog_at(s)
+    assert quick is not None and late is not None
+    # Idle frames for 6 s of the digital stop: analog only once they end.
+    assert late - quick > 4.0
+
+
+def test_a_stop_begun_with_hold_on_is_held(tmp_path):
+    s, d = hinted(tmp_path, DMR_HANG_TX, DMR_MIXED, syncing(0.0))
+    assert back_to_analog_at(s) is not None
+    assert s.locked.get("held") and s.paused
+
+
+def test_a_held_analog_stop_on_a_dmr_pick_still_goes_to_dsd_neo(tmp_path):
+    # Analog voice for 3 s, held; then what DMR reads as: no FM quieting.
+    tx = [(154_000_000, "NFM", 3.0, 1000.0, 0.0, 0.05),
+          (154_000_000, "NOISE", 1000.0, 1.0, 3.0, 0.05)]
+    s, d = hinted(tmp_path, tx, DMR_MIXED)
+    s.command("noise_squelch", on=False)
+    while not (s.locked and s.locked["admitted"]) and s.clock < 3:
+        s.step()
+    assert s.locked and not s.locked.get("digital")
+    s.command("pause", on=True)
+    while s.clock < 6:
+        s.step()
+    assert s.locked and s.locked.get("digital") and d.modes == ["DMR"]
+    assert s.locked["via"] == "program: DMR"
 
 
 def test_a_mixed_pick_heard_as_analog_first_stays_analog(tmp_path):

@@ -20,7 +20,9 @@ import asyncio
 import json
 import os
 import signal
+import subprocess
 import threading
+import urllib.parse
 
 import numpy as np
 from aiohttp import WSCloseCode, WSMsgType, web
@@ -135,6 +137,74 @@ async def recording(request):
     if not path:
         raise web.HTTPNotFound()
     return web.FileResponse(path, headers={"Content-Type": "audio/wav", "Cache-Control": "no-cache"})
+
+
+# Inside the AppImage these point at its own libraries and Python; the
+# desktop's tools (dbus-send, xdg-open) must start with the system's.
+APPIMAGE_ENV = ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH")
+
+
+def host_env():
+    env = dict(os.environ)
+    if "APPDIR" in env:
+        for k in APPIMAGE_ENV:
+            env.pop(k, None)
+    return env
+
+
+def show_in_folder(path):
+    """Open the file manager on a file's folder with the file selected
+    (the freedesktop FileManager1 interface: Files, Dolphin, Nemo, Caja,
+    Thunar), else open the folder itself. "selected", "folder" or None."""
+    env, uri = host_env(), "file://" + urllib.parse.quote(os.path.abspath(path))
+    try:
+        r = subprocess.run(["dbus-send", "--session", "--print-reply",
+                            "--dest=org.freedesktop.FileManager1", "--type=method_call",
+                            "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems",
+                            f"array:string:{uri}", "string:"],
+                           env=env, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode == 0:
+            return "selected"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        subprocess.Popen(["xdg-open", os.path.dirname(os.path.abspath(path))], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "folder"
+    except OSError:
+        return None
+
+
+def _rec_path(request):
+    """The file a Heard entry names for its recording n, or 404: never a
+    path from the request."""
+    # Said in the body, so the page can tell a missing file from a server
+    # started before these routes existed (a plain 404).
+    gone = web.HTTPNotFound(text='{"error": "no such recording"}', content_type="application/json")
+    try:
+        n = int(request.match_info["n"])
+    except ValueError:
+        raise gone
+    path = request.app["scanner"].recording_file(request.match_info["id"], n)
+    if not path:
+        raise gone
+    return os.path.abspath(path)
+
+
+async def recording_path(request):
+    """Where a Heard entry's recording is, for the page's Copy file path."""
+    return web.json_response(dict(path=_rec_path(request)))
+
+
+async def reveal(request):
+    """Show a Heard entry's recording in the file manager. Only from this
+    server's own page: another site's page could post here too."""
+    origin = request.headers.get("Origin")
+    if origin and origin != f"http://{request.host}":
+        raise web.HTTPForbidden()
+    path = _rec_path(request)
+    shown = await asyncio.get_running_loop().run_in_executor(None, show_in_folder, path)
+    return web.json_response(dict(path=path, shown=shown))
 
 
 async def program_export(request):
@@ -338,6 +408,8 @@ def main():
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/rec/{id}/{n}", recording)
+    app.router.add_get("/recpath/{id}/{n}", recording_path)
+    app.router.add_post("/reveal/{id}/{n}", reveal)
     app.router.add_get("/program.json", program_export)
     app.router.add_post("/raise", raise_window)
     app.on_startup.append(start)

@@ -43,6 +43,7 @@ import os
 import queue
 import threading
 import time
+import wave
 
 import numpy as np
 from scipy import signal
@@ -86,6 +87,8 @@ LOCK = {"NFM": (LOCK_FS, LOCK_OFFSET_HZ),
         "LSB": (LOCK_FS, LOCK_OFFSET_HZ),
         "USB": (LOCK_FS, LOCK_OFFSET_HZ)}
 LOCK_READ = SWEEP_FS // 20          # 50 ms; a multiple of every decimation
+WATCH_S = 0.5                       # while holding, a look at the rest of the window this often
+WATCH_LIST = 6                      # the most signals the page is told about
 MANUAL_SHIFT_HZ = 1_000_000         # a typed frequency sits this far above the tuner
 DET_HALF_HZ = {"NFM": 4_000, "AM": 3_000, "WFM": 75_000, "LSB": 1_350, "USB": 1_350}
 # Where each mode's energy sits, from the channel frequency: a sideband
@@ -207,6 +210,30 @@ CHECK_ACTIONS = {
 TRUNK_SKIP_S = 300.0              # Pass over a control channel this long
 SOUND_CHECKS = ("speech", "music", "other")
 SKIP_COUNT = ("running", "always")    # temporary skips count down while the radio runs, or always
+# A wide signal (a digital TV channel, a wideband data carrier): a stretch
+# at least WIDE_MIN_HZ long whose 50 kHz blocks all have a median WIDE_DB
+# above the quietest tenth of the window. Busy land mobile channels never fill a
+# solid megahertz; a TV channel fills six. Its narrow FM channels are not
+# stopped on, and the stretch is remembered WIDE_KEEP_S of radio time, so
+# the next window does not stop on the part of it at its edge.
+WIDE_MIN_HZ = 1_000_000
+WIDE_BLOCK_HZ = 50_000
+WIDE_DB = 6.0
+WIDE_KEEP_S = 120.0
+# Priority: program picks flagged "priority", watched while the scanner
+# sweeps the checked groups (Discovery + priority) or runs the program.
+PRIORITY_EVERY_S = 2.0            # a look at the priority positions this often (radio time)
+PRIORITY_STALE_S = 2.5            # a priority hit not seen again in this long is dropped
+PREEMPT = ("pause", "now")        # take over at the held channel's next pause, or at once
+NONP25_WAIT_S = 1.0
+# A decoded call recording shorter than this, or never louder than
+# CALL_SILENT_PCM, is a few frames or muted ones, not speech: deleted, and
+# the stop is not counted as voice decoded on its account. The decoder
+# marked weak DMR stops "voice" on a 0.18 s clip peaking at 57 (2026-12-23).
+CALL_MIN_S = 0.5
+CALL_SILENT_PCM = 200               # a noise handoff's protocols settle this long before the Non-P25 check reads them
+WIDE_EDGE_HZ = 12_500             # a channel this close to a wide signal's edge is in it
+STOP_ORDER = ("next", "strongest")    # a look with several hits: the next in the scan direction, or the strongest
 TONE_WAIT_S = 1.5                 # a channel with a tone set must show it this soon
 TONE_SKIP_S = 30.0                # and is left this long when it does not
 PROGRAM_CODE_WAIT_S = 3.0         # a digital program stop's protocol and code must show this soon
@@ -385,6 +412,38 @@ def band_for(f):
         return min(inside, key=lambda b: b["hi"] - b["lo"])
     return dict(id=None, group="Outside the band list", mode="NFM", antenna=DEFAULT_ANTENNA,
                 lo=f / 1e6, hi=f / 1e6)
+
+
+def lockout_covers(lo, f):
+    """True if skip list entry `lo` covers f Hz: one frequency, or a range
+    from "mhz" to "to_mhz"."""
+    a = lo["mhz"] * 1e6
+    b = lo.get("to_mhz")
+    if b is None:
+        return abs(f - a) <= LOCKOUT_TOL_HZ
+    return a - LOCKOUT_TOL_HZ <= f <= b * 1e6 + LOCKOUT_TOL_HZ
+
+
+def lockout_is(lo, mhz, to_mhz=None):
+    """True if `lo` is the entry from mhz (to to_mhz, for a range)."""
+    b = lo.get("to_mhz")
+    return (abs(lo["mhz"] - float(mhz)) < 1e-6
+            and ((b is None and to_mhz is None) or (b is not None and to_mhz is not None
+                                                     and abs(b - float(to_mhz)) < 1e-6)))
+
+
+def lockout_range(mhz, to_mhz):
+    """(lo, hi) in MHz, rounded, for a range entry; None if it is not one
+    the scanner can use (inside the tuning range, low below high)."""
+    try:
+        a, b = round(float(mhz), 4), round(float(to_mhz), 4)
+    except (TypeError, ValueError):
+        return None
+    a, b = min(a, b), max(a, b)
+    lo, hi = FREQ_RANGE_MHZ
+    if not (lo <= a < b <= hi):
+        return None
+    return a, b
 
 
 def _tag_bands(entries, key, scale):
@@ -778,8 +837,9 @@ class SimRadio:
     transmits for on_s, is silent for off_s, and repeats, starting at
     start_s. off_s = 0 means always on. Modulation is a 600 Hz tone, except
     NOISE (noise about 12 kHz wide: static, as the noise squelch sees it),
-    P25 (four-level FSK at 4800 symbols/s, +/-600 and +/-1800 Hz) and NXDN
-    (NXDN48: 2400 symbols/s, +/-350 and +/-1050 Hz). A mode
+    P25 (four-level FSK at 4800 symbols/s, +/-600 and +/-1800 Hz), NXDN
+    (NXDN48: 2400 symbols/s, +/-350 and +/-1050 Hz) and WIDE (flat noise
+    6 MHz wide centered on freq_hz, as a digital TV channel is). A mode
     of "NFM/T100.0" adds a 100.0 Hz CTCSS tone at 500 Hz deviation.
     """
 
@@ -845,6 +905,10 @@ class SimRadio:
         for f, mode, on, off, start, level in self.tx:
             mode, _, tone = mode.partition("/T")
             df = f - self.fc
+            if mode == "WIDE":
+                if abs(df) - 3e6 < 0.5 * self.fs:
+                    x = x + level * self._wide(n, df)
+                continue
             if abs(df) > 0.45 * self.fs:
                 continue
             if off:
@@ -886,9 +950,63 @@ class SimRadio:
         self._advance(n)
         return x.astype(np.complex64)
 
+    def _wide(self, n, df, width=6e6):
+        """Complex noise, flat across `width` Hz centered `df` from the tuner."""
+        z = self.rng.standard_normal(n) + 1j * self.rng.standard_normal(n)
+        Z = np.fft.fft(z)
+        fr = np.fft.fftfreq(n, 1 / self.fs)
+        Z[np.abs(fr - df) > width / 2] = 0
+        return np.fft.ifft(Z)
+
     def close(self):
         pass
 
+
+
+def audible_call(path):
+    """Whether a decoded call recording can hold speech: at least
+    CALL_MIN_S long and louder than CALL_SILENT_PCM somewhere. One that
+    cannot be read counts as audible, so nothing is deleted on a guess."""
+    try:
+        with wave.open(path) as w:
+            n, rate, width = w.getnframes(), w.getframerate(), w.getsampwidth()
+            if width != 2 or not rate:
+                return True
+            a = np.frombuffer(w.readframes(n), np.int16)
+    except (OSError, EOFError, wave.Error):
+        return True
+    return n / rate >= CALL_MIN_S and a.size > 0 and int(np.abs(a.astype(np.int32)).max()) > CALL_SILENT_PCM
+
+
+def plan_looks(bands):
+    """Tuner positions for a priority look: [(center, antenna, [f, ...])]
+    covering every channel in bands ({f: band}), each clear of its
+    position's DC mask. The sweep's positions can leave a channel in the
+    mask until the other parity's sweep, which a priority channel cannot
+    wait for. Few positions: each costs a retune and a read."""
+    clear = DC_MASK_HZ + 12_500
+    step = 25_000
+    by_ant = collections.defaultdict(list)
+    for f, b in bands.items():
+        by_ant[b.get("antenna", DEFAULT_ANTENNA)].append(int(f))
+    looks = []
+    for ant in sorted(by_ant):
+        left = sorted(by_ant[ant])
+        while left:
+            lo = left[0]
+            best = None
+            # Centers that see lo clear of the mask, from the one that puts
+            # lo at the window's low edge down to just above it, and the
+            # one just below it: the one seeing most channels wins.
+            for c in list(range(lo + USABLE_HZ - step, lo + clear, -step)) + [lo - clear]:
+                seen = [f for f in left if abs(f - c) <= USABLE_HZ - step and abs(f - c) > clear]
+                if lo in seen and (best is None or len(seen) > len(best[1])):
+                    best = (c, seen)
+            c, seen = best
+            looks.append((int(c), ant, seen))
+            left = [f for f in left if f not in set(seen)]
+    looks.sort(key=lambda w: w[0])
+    return looks
 
 
 def added_positions(enabled):
@@ -909,6 +1027,73 @@ def channel_snr_db(psd, freqs, chans, half_hz):
     hi = np.maximum(hi, lo + 1)
     mean = (cs[hi] - cs[lo]) / (hi - lo)
     return 10 * np.log10((mean + 1e-30) / (floor + 1e-30)), floor
+
+
+def wide_spans(freqs, psd, center, mask_hz, usable_hz, min_hz=None, block_hz=None, db=None):
+    """What one look shows of wide signals: (whole, parts), lists of
+    (lo, hi) in Hz. A run is a stretch of block_hz blocks whose median
+    power is all db above the quietest tenth of the window's usable bins. Whole:
+    runs at least min_hz long, or two that meet the DC mask from either
+    side and together are. Parts: shorter runs, at least a third of
+    min_hz, that end at the mask or the window's edge, so may be the
+    visible part of a wide signal; the caller keeps those that adjoin one
+    it knows."""
+    min_hz = WIDE_MIN_HZ if min_hz is None else min_hz
+    block_hz = WIDE_BLOCK_HZ if block_hz is None else block_hz
+    db = WIDE_DB if db is None else db
+    off = freqs - center
+    use = (np.abs(off) > mask_hz) & (np.abs(off) <= usable_hz)
+    if use.sum() < 10:
+        return [], []
+    floor = float(np.percentile(psd[use], 10)) + 1e-30
+    sides = []                                   # per side: [(lo, hi, at_mask, at_edge)]
+    for side in (off < 0, off > 0):
+        sel = use & side
+        runs = []
+        if sel.any():
+            f, p = freqs[sel], psd[sel]
+            blk = ((f - f[0]) // block_hz).astype(np.int64)
+            starts = np.flatnonzero(np.r_[True, blk[1:] != blk[:-1]])
+            lo = f[starts]
+            hi = np.r_[f[starts[1:] - 1], f[-1]]
+            # The median of each block, not its mean: a wide signal fills
+            # the block, while a strong narrow carrier raises the mean of
+            # the block it sits in (and, at a block's edge, of two).
+            med = np.array([np.median(b) for b in np.split(p, starts[1:])])
+            busy = 10 * np.log10(med / floor) >= db
+            n = len(busy)
+            i = 0
+            while i < n:
+                if not busy[i]:
+                    i += 1
+                    continue
+                j = i
+                while j + 1 < n and busy[j + 1]:
+                    j += 1
+                first, last = i == 0, j == n - 1
+                runs.append([int(lo[i]), int(hi[j]), first, last])
+                i = j + 1
+        sides.append(runs)
+    whole, parts = [], []
+    lower, upper = sides
+    # The lower side's last block meets the mask, its first the window edge;
+    # the upper side the other way round.
+    low_at_mask = lower[-1] if lower and lower[-1][3] else None
+    up_at_mask = upper[0] if upper and upper[0][2] else None
+    joined = None
+    if low_at_mask and up_at_mask and up_at_mask[1] - low_at_mask[0] >= min_hz:
+        joined = (low_at_mask[0], up_at_mask[1])
+        whole.append(joined)
+    for runs, mask_i, edge_i in ((lower, 3, 2), (upper, 2, 3)):
+        for lo, hi, first, last in runs:
+            at_mask, at_edge = (last, first) if mask_i == 3 else (first, last)
+            if joined and at_mask:
+                continue                                # part of the joined one
+            if hi - lo >= min_hz:
+                whole.append((lo, hi))
+            elif (at_mask or at_edge) and hi - lo >= min_hz / 3:
+                parts.append((lo, hi))
+    return whole, parts
 
 
 def am_carrier(x, center, f, fs=None):
@@ -1100,6 +1285,8 @@ class Scanner:
             self.digital_on = digital is not None and self.actions["p25"] == "decode" and (
                 self.digital_on or not self.p25_skip)
         self.carrier_check = bool(saved.get("carrier_check", True))
+        self.wide_check = bool(saved.get("wide_check", True))
+        self.wide = []                      # [(lo_hz, hi_hz, until)]: wide signals seen lately
         self.trunk_check = bool(saved.get("trunk_check", True))
         # Skip P25 is off while Digital is on (decoding replaces it); this is
         # what it was before, to restore when Digital goes off.
@@ -1123,6 +1310,11 @@ class Scanner:
             self.tap.command("record", {"on": x.get("recording", False)})
         self._sync_tap()
         self.skip_count = saved.get("skip_count") if saved.get("skip_count") in SKIP_COUNT else "running"
+        self.stop_order = saved.get("stop_order") if saved.get("stop_order") in STOP_ORDER else "next"
+        self.priority_on = bool(saved.get("priority", False))     # Discovery + priority
+        self.preempt = saved.get("preempt") if saved.get("preempt") in PREEMPT else "pause"
+        self.prio, self.prio_looks = {}, []                     # {f: band}, plan_looks
+        self._prio_at = -PRIORITY_EVERY_S                       # radio clock of the last look
         self._idle_t = None
         # Static and steady-digital checks (experimental, audiofeat.py).
         self.static_check = experimental and bool(x.get("static_check", False))
@@ -1177,6 +1369,14 @@ class Scanner:
         self.seek = False                   # True: stop at the next signal and stay
         self.look = None                    # a seek's look into a DC-mask blind spot
         self.pos = None                     # cursor in Hz; None = start of the list
+        # Strongest first: the hits stopped on in the window ahead of the
+        # cursor, which stays where it was so the weaker ones there are
+        # still visited. Emptied when the cursor moves.
+        self.served = set()
+        # Strongest first: (center, hits) from the first look at a window,
+        # the only ones still to visit there. A hit that appears later
+        # waits for the next sweep, so a busy window cannot hold the scan.
+        self.pending = None
 
     # -- lockouts ---------------------------------------------------------
     def _load_lockouts(self):
@@ -1242,7 +1442,7 @@ class Scanner:
         if act == "temp":
             self._skip_freq(f, self.skip_min * 60, f"{why} (temporary skip)")
             return True
-        listed = any(abs(f - lo["mhz"] * 1e6) <= LOCKOUT_TOL_HZ for lo in self.lockouts)
+        listed = any(lockout_covers(lo, f) for lo in self.lockouts)
         if act != "list" or not self.use_skips:
             # Not adding, or the list is not in use: pass over it for now.
             self._skip_freq(f, seconds, why)
@@ -1274,7 +1474,7 @@ class Scanner:
         (program.decide); None when no program runs or nothing there has a
         say. A frequency a program group covers and no pick names is an
         include of anything: its picks, when it has some, say what plays."""
-        if not self.program_run:
+        if not self.program_run and not (band.get("priority") and self._priority_active()):
             return None
         picks = self._picks_at(f)
         skips = [x for x in self.program["skips"] if abs(x["hz"] - f) <= LOCKOUT_TOL_HZ
@@ -1305,6 +1505,8 @@ class Scanner:
             self.on_log(dict(type="notice", text="The program is empty; scanning the checked groups again"))
         if replan:
             self._replan()
+        else:
+            self._plan_priority()                  # a pick's priority flag may have changed
         self.on_log(dict(type="program", program=self.program, running=self.program_run))
 
     def _program_cmd(self, kw):
@@ -1434,7 +1636,7 @@ class Scanner:
                     if tgs:
                         old["talkgroups"] = sorted(set(old.get("talkgroups") or []) | set(tgs))
                 else:
-                    lo = next((x for x in self.lockouts if abs(x["mhz"] * 1e6 - hz) <= LOCKOUT_TOL_HZ), None)
+                    lo = next((x for x in self.lockouts if lockout_covers(x, hz)), None)
                     why = kw.get("why") or (lo or {}).get("why") or "added from Heard"
                     sk = dict(hz=hz, why=prog._text(why, prog.NAME_MAX), **cond)
                     try:
@@ -1451,6 +1653,11 @@ class Scanner:
                 return note(f"{hz / 1e6:.4f} MHz is not in the program")
             it, fields = P[kind][i], kw.get("fields") or {}
             before = dict(it)
+            if kind == "picks" and "priority" in fields:
+                if fields["priority"]:
+                    it["priority"] = True
+                else:
+                    it.pop("priority", None)
             for k in ("name", "notes", "why"):
                 if k in fields:
                     t = prog._text(fields[k], prog.NOTES_MAX if k == "notes" else prog.NAME_MAX)
@@ -1503,7 +1710,7 @@ class Scanner:
                           digital=at["digital"] if kind == "skips" else prog.ANY)
             if i is not None:
                 P[kind].pop(i)
-            return self._program_changed(replan=self.program_run)
+            return self._program_changed(replan=True)
         if op == "groups":
             if kw.get("add"):
                 ids = P["groups"] + list(kw["add"] if isinstance(kw["add"], list) else [kw["add"]])
@@ -1518,6 +1725,8 @@ class Scanner:
             if on and not self._program_scannable():
                 return note("The program has no picks or groups to scan yet")
             self.program_run = on
+            if on:
+                self.priority_on = False            # Program watches its priority picks itself
             self._replan()
             self._save_settings()
             if self.locked and not self.locked.get("manual"):
@@ -1697,12 +1906,19 @@ class Scanner:
                 mhz = round(float(e["mhz"]), 4)
             except (KeyError, TypeError, ValueError):
                 continue
+            to = None
+            if e.get("to_mhz") is not None:
+                r = lockout_range(mhz, e["to_mhz"])
+                if r is None:
+                    continue
+                mhz, to = r
             if not lo_ <= mhz <= hi_:
                 continue
             why = str(e.get("why", "Imported"))[:NOTE_MAX]
             note = str(e.get("note", ""))[:NOTE_MAX]
-            cur = next((x for x in self.lockouts
-                        if abs(x["mhz"] - mhz) * 1e6 <= LOCKOUT_TOL_HZ), None)
+            cur = next((x for x in self.lockouts if lockout_is(x, mhz, to)), None) if to is not None else \
+                next((x for x in self.lockouts if x.get("to_mhz") is None
+                      and abs(x["mhz"] - mhz) * 1e6 <= LOCKOUT_TOL_HZ), None)
             if cur:
                 cur["why"] = why or cur["why"]
                 if note:
@@ -1710,6 +1926,7 @@ class Scanner:
             else:
                 added = str(e.get("added", ""))[:20] or _utc_now()
                 self.lockouts.append(dict(mhz=mhz, why=why, added=added, by="import",
+                                          **({"to_mhz": to} if to is not None else {}),
                                           **({"note": note} if note else {})))
             n += 1
         self.lockouts.sort(key=lambda d: d["mhz"])
@@ -1736,8 +1953,9 @@ class Scanner:
                      check_action=self.check_action, p25_before=self.p25_before,
                      discover=self.discover, radio=self.radio_id,
                      actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
-                     program_run=self.program_run, decoder=self.decoder_on,
-                     sound_checks=self.sound_on, skip_count=self.skip_count)
+                     wide_check=self.wide_check, program_run=self.program_run, decoder=self.decoder_on,
+                     sound_checks=self.sound_on, skip_count=self.skip_count,
+                     stop_order=self.stop_order, priority=self.priority_on, preempt=self.preempt)
             x = {}
             if self.tap:
                 t = self.tap.state()
@@ -1769,8 +1987,7 @@ class Scanner:
     def is_locked_out(self, f, skips=True):
         """On the skip list (while it is in use), on the running program's
         skips, or skipped for a while."""
-        if self.use_skips and any(abs(f - lo["mhz"] * 1e6) <= LOCKOUT_TOL_HZ
-                                  for lo in self.lockouts):
+        if self.use_skips and any(lockout_covers(lo, f) for lo in self.lockouts):
             return True
         if self.program_run and any(abs(f - x["hz"]) <= LOCKOUT_TOL_HZ and prog.whole(x)
                                     for x in self.program["skips"]):
@@ -1788,7 +2005,7 @@ class Scanner:
     SAVED = ("radio", "check", "bands", "squelch", "band_squelch", "hang", "noise_squelch", "p25_skip",
              "use_skips", "hold", "page", "want", "record", "skip_min", "digital",
              "check_action", "static_check", "digital_check", "recordings_dir", "discover",
-             "program", "data_dir", "skip_count")
+             "program", "data_dir", "skip_count", "stop_order", "priority", "preempt")
 
     # -- choosing the radio -------------------------------------------------
     def _radio_entry(self, rid):
@@ -1880,6 +2097,12 @@ class Scanner:
             if on is not None:
                 self.use_skips = bool(on)
             return
+        if name == "wide":
+            if on is not None:
+                self.wide_check = bool(on)
+                if not self.wide_check:
+                    self.wide = []
+            return
         if name == "decoder":
             if on is not None:
                 self.decoder_on = bool(on)
@@ -1958,6 +2181,21 @@ class Scanner:
         elif name == "skip_count":
             if kw.get("mode") in SKIP_COUNT:
                 self.skip_count = kw["mode"]
+        elif name == "stop_order":
+            if kw.get("mode") in STOP_ORDER:
+                self.stop_order = kw["mode"]
+        elif name == "priority":
+            # Discovery + priority: the checked groups, with the program's
+            # priority picks watched. Turning it on leaves Program mode.
+            self.priority_on = bool(kw.get("on"))
+            if self.priority_on and self.program_run:
+                self.program_run = False
+                self._replan()
+                self.on_log(dict(type="program", program=self.program, running=self.program_run))
+            self._plan_priority()
+        elif name == "preempt":
+            if kw.get("mode") in PREEMPT:
+                self.preempt = kw["mode"]
         elif name == "check":
             self._set_check(kw.get("name"), kw.get("on"), kw.get("action"))
         elif name == "data_dir":
@@ -2064,6 +2302,7 @@ class Scanner:
             # < and > find the next signal and stay; << and >> keep scanning.
             self.direction = 1 if int(kw.get("dir", 1)) >= 0 else -1
             self.seek = not kw.get("cont", True)
+            self._new_pass()
             self.paused = False
             if self.locked:
                 self._release("scan")
@@ -2096,19 +2335,29 @@ class Scanner:
                                 "added to the skip list, which is off", by="you")
             self._release("locked out")
         elif name == "lockout_add":
-            mhz = round(float(kw["mhz"]), 4)
-            lo, hi = FREQ_RANGE_MHZ
-            listed = any(abs(mhz * 1e6 - lo_["mhz"] * 1e6) <= LOCKOUT_TOL_HZ for lo_ in self.lockouts)
-            if lo <= mhz <= hi and not listed:
-                self.lockouts.append(dict(mhz=mhz, why="Added by hand on the page",
+            if kw.get("to_mhz") is not None:
+                # A range, typed as 488-494: every channel in it is skipped.
+                r = lockout_range(kw["mhz"], kw["to_mhz"])
+                if r is None:
+                    raise ValueError(f"not a range the scanner tunes: {kw['mhz']} to {kw['to_mhz']} MHz")
+                entry, listed = dict(mhz=r[0], to_mhz=r[1]), any(lockout_is(x, *r) for x in self.lockouts)
+            else:
+                mhz = round(float(kw["mhz"]), 4)
+                lo, hi = FREQ_RANGE_MHZ
+                if not lo <= mhz <= hi:
+                    raise ValueError(f"{mhz} MHz is outside the tuning range")
+                entry = dict(mhz=mhz)
+                listed = any(lockout_covers(x, mhz * 1e6) for x in self.lockouts)
+            if not listed:
+                self.lockouts.append(dict(entry, why="Added by hand on the page",
                                           added=_utc_now(), by="you"))
-                self.lockouts.sort(key=lambda d: d["mhz"])
+                self.lockouts.sort(key=lambda d: (d["mhz"], d.get("to_mhz") or 0))
                 self._save_lockouts()
                 if self.locked and self.is_locked_out(self.locked["f"], skips=False):
                     self._release("locked out")
         elif name == "lockout_note":
             for lo in self.lockouts:
-                if abs(lo["mhz"] - float(kw["mhz"])) < 1e-6:
+                if lockout_is(lo, kw["mhz"], kw.get("to_mhz")):
                     lo["note"] = str(kw.get("note", ""))[:NOTE_MAX]
             self._save_lockouts()
         elif name == "lockout_import":
@@ -2144,7 +2393,7 @@ class Scanner:
                 self.skip_info.pop(f, None)
         elif name == "unlockout":
             self.lockouts = [lo for lo in self.lockouts
-                             if abs(lo["mhz"] - float(kw["mhz"])) > 1e-6]
+                             if not lockout_is(lo, kw["mhz"], kw.get("to_mhz"))]
             self._save_lockouts()
         self.status()
 
@@ -2208,7 +2457,12 @@ class Scanner:
                 chan.update(self.found)
             return chan
         chan = channels_for({g for g in self.program["groups"] if g in BY_ID})
-        for p in self.program["picks"]:
+        return self._pick_channels(self.program["picks"], chan)
+
+    def _pick_channels(self, picks, chan):
+        """Add program picks to chan ({f: band}) as channels to scan, and
+        return it."""
+        for p in picks:
             f = p["hz"]
             if not in_range(f) or p["mode"] not in LOCK:
                 continue
@@ -2219,10 +2473,11 @@ class Scanner:
                 # (program.decide). A digital mode to start dsd-neo in only
                 # when every pick there names the same one; analog when any
                 # pick can be analog.
-                here = [x for x in self.program["picks"] if x["hz"] == f]
+                here = [x for x in picks if x["hz"] == f]
                 names = [x.get("name") for x in here if x.get("name")]
                 digs = {x.get("digital") for x in here}
                 chan[f] = dict(chan[f], group=" / ".join(dict.fromkeys(names)) or chan[f]["group"],
+                               priority=any(x.get("priority") for x in here),
                                digital=digs.pop() if len(digs) == 1 else None,
                                analog=any(x.get("analog", not x.get("digital")) for x in here))
                 continue
@@ -2234,8 +2489,74 @@ class Scanner:
                            # shares the channel (System Fusion's automatic
                            # mode): see _lock.
                            digital=p.get("digital"),
-                           analog=bool(p.get("analog", not p.get("digital"))))
+                           analog=bool(p.get("analog", not p.get("digital"))),
+                           priority=bool(p.get("priority")))
         return chan
+
+    # -- priority -------------------------------------------------------------
+    def _priority_active(self):
+        """Priority picks are watched: in Discovery + priority, or while the
+        program runs."""
+        return bool(self.prio) and (self.priority_on or self.program_run)
+
+    def _plan_priority(self):
+        """The program's priority picks as channels, and the positions a
+        look at them takes."""
+        picks = [p for p in self.program["picks"] if p.get("priority")]
+        self.prio = self._pick_channels(picks, {})
+        self.prio_looks = plan_looks(self.prio)
+
+    def _priority_summary(self):
+        return dict(on=self.priority_on, active=self._priority_active(),
+                    picks=len(self.prio), looks=len(self.prio_looks),
+                    preempt=self.preempt)
+
+    def _preemptible(self, L):
+        """Whether a priority channel may take over the held stop: never a
+        typed, stepped, sought or parked one, never on Hold (paused), and
+        never another priority stop."""
+        return (self._priority_active() and not L["manual"] and not L["park"]
+                and not L.get("seek") and not self.paused and not L.get("priority"))
+
+    def _priority_hits(self, x, freqs, psd, c, ant, held=()):
+        """Priority picks with a signal in a look centered on c."""
+        view = {f: b for f, b in self.prio.items() if b["antenna"] == ant
+                and DC_MASK_HZ < abs(f - c) <= USABLE_HZ and f not in held}
+        if not view:
+            return []
+        return self._window_hits(x, freqs, psd, c, list(view), extra=view)
+
+    def _priority_look(self, ant=None, seen_from=None):
+        """A look at each priority position (on antenna ant only, when
+        given; one whose picks are all in view from seen_from, the window
+        in hand, is left out). Returns (f, snr, band, center) for the
+        strongest priority signal, or None. The radio is left at the last
+        position looked at."""
+        self._prio_at = self.clock
+        best = None
+        for c, a, fs in self.prio_looks:
+            if ant is not None and a != ant:
+                continue
+            if seen_from is not None and all(DC_MASK_HZ < abs(f - seen_from) <= USABLE_HZ for f in fs):
+                continue
+            if all(self.is_locked_out(f) for f in fs):
+                continue
+            self.radio.configure(SWEEP_FS, SWEEP_BW, a)
+            self.radio.tune(c)
+            self.center = c
+            self._skip(int(SETTLE_S * SWEEP_FS))
+            x = self._read(NFFT * FRAMES)
+            off, psd = block_psd(x, SWEEP_FS, NFFT)
+            freqs = c + off
+            self.activity.observe(freqs, psd, c, self.squelch_db, DC_MASK_HZ, USABLE_HZ)
+            for f, snr, b in self._priority_hits(x, freqs, psd, c, a):
+                if best is None or snr > best[1]:
+                    best = (f, snr, b, c)
+        return best
+
+    def _priority_due(self):
+        return (self._priority_active() and self.prio_looks
+                and self.clock - self._prio_at >= PRIORITY_EVERY_S)
 
     def _scan_groups(self):
         """The groups being scanned: the program's while it runs, else the
@@ -2246,6 +2567,7 @@ class Scanner:
     def _replan(self):
         self.chan = self._build_chan()
         self._picks = {f: b for f, b in self.chan.items() if b.get("program")}
+        self._plan_priority()
         self.windows = plan_windows(self.chan, self.parity)
         self.added = added_positions(self.enabled)
         self.win_i = 0
@@ -2270,7 +2592,8 @@ class Scanner:
                     actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
                     check_actions={k: list(v) for k, v in CHECK_ACTIONS.items()},
                     decoder=self.decoder_on, sound_checks=self.sound_on,
-                    skip_count=self.skip_count,
+                    skip_count=self.skip_count, stop_order=self.stop_order, wide_check=self.wide_check,
+                    priority=self._priority_summary(), preempts=list(PREEMPT),
                     ctcss=list(CTCSS_HZ),
                     classifier=self.tap is not None,
                     program=self.program, program_run=self.program_run,
@@ -2305,6 +2628,8 @@ class Scanner:
                  actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
                  program_run=self.program_run, decoder=self.decoder_on,
                  sound_checks=self.sound_on, skip_count=self.skip_count,
+                 stop_order=self.stop_order, wide_check=self.wide_check,
+                 wide=self._wide_in_view(), priority=self._priority_summary(),
                  temp_skips=self.temp_skips())
         if self.experimental:
             m["signal_checks"] = self._checks_state()
@@ -2316,7 +2641,13 @@ class Scanner:
                      band=L["band"]["id"], demod=L["band"]["mode"], snr=L["snr"],
                      open=L["open"], held=round(self.clock - L["start"], 1),
                      manual=L["manual"], parked=L["park"], checking=not L["admitted"],
-                     noisy=L["noisy"], tone=L["tone"], want_tone=L["want_tone"])
+                     noisy=L["noisy"], tone=L["tone"], want_tone=L["want_tone"],
+                     watch=[dict(f=f, snr=round(v, 1), group=b["group"],
+                                 priority=bool(b.get("priority")))
+                            for f, v, b in L.get("watch", [])[:WATCH_LIST]],
+                     prio_stop=bool(L.get("priority")),
+                     preempt=(dict(f=L["preempt"][0], group=L["preempt"][2]["group"])
+                              if L.get("preempt") else None))
             if L.get("digital"):
                 d = self.digital
                 m.update(digital=dict(home=L["home"], calls=list(d.calls),
@@ -2418,7 +2749,9 @@ class Scanner:
             # whose: the driver (host or USB) or the queue (this loop stalled).
             if self.locked:
                 self.ovf_listen += drv + que
-                print(f"radio: audio gap on {self.locked['f'] / 1e6:.4f} MHz: "
+                # Stamped in UTC, to line a gap up with Heard (its utc).
+                print(f"radio: {time.strftime('%H:%M:%SZ', time.gmtime())} audio gap on "
+                      f"{self.locked['f'] / 1e6:.4f} MHz: "
                       f"{drv} driver overflow(s), {que} queue drop(s); "
                       f"longest pause between reads {self._worst_gap * 1e3:.0f} ms",
                       flush=True)
@@ -2433,6 +2766,22 @@ class Scanner:
 
     def _sweep_step(self):
         t0 = self.clock
+        if not self.seek and self._priority_due():
+            # A look at the priority picks first. Their stop leaves the
+            # sweep where it was: cursor, served and pending untouched.
+            hit = self._priority_look()
+            if hit:
+                f, snr, b, c = hit
+                if self.center != c:
+                    self.radio.configure(SWEEP_FS, SWEEP_BW, b["antenna"])
+                    self.radio.tune(c)
+                    self.center = c
+                    self._skip(int(SETTLE_S * SWEEP_FS))
+                self._lock(f, snr, b, priority=True)
+                self.sweep_acc += self.clock - t0
+                self.status()
+                return
+            t0 = self.clock
         c, ant, chans = self.windows[self.win_i]
         self.center = c
         self.radio.configure(SWEEP_FS, SWEEP_BW, ant)
@@ -2453,67 +2802,29 @@ class Scanner:
         # Everything the look saw goes into the activity map, on the grid
         # or not: the evidence for found channels and for later analysis.
         self.activity.observe(freqs, psd, c, self.squelch_db, DC_MASK_HZ, USABLE_HZ)
-        # Measure every known channel in view, checked or not, so a signal
-        # on an unchecked group's channel is seen where it peaks and does
-        # not make a checked neighbor a few kHz away look like a hit. Found
-        # channels are measured the same way.
-        known = self._known_in(c)
-        # Channels off the band plan's list, or in a mode of their own:
-        # found channels in discovery, a program's picks while it runs. A
-        # pick on a plan channel replaces it, so its mode and digital hint
-        # are the ones used.
-        extra = (self._picks if self.program_run else
-                 self.found if self.discover else {})
-        fx = sorted(f for f in extra if DC_MASK_HZ < abs(f - c) <= USABLE_HZ)
-        if fx and self.program_run:
-            known = known[~np.isin(KNOWN_F[known], fx)]
-        fa, ma = KNOWN_F[known], KNOWN_MODE[known]
-        bands = [KNOWN_BAND[k] for k in known]
-        if fx:
-            fa = np.concatenate([fa, np.array(fx, dtype=np.int64)])
-            ma = np.concatenate([ma, np.array([extra[f]["mode"] for f in fx])])
-            bands = bands + [extra[f] for f in fx]
-        sa = np.full(len(fa), -np.inf)
-        for mode in DET_HALF_HZ:
-            sel = ma == mode
-            if sel.any():
-                sa[sel], _ = channel_snr_db(psd, freqs, fa[sel] + DET_CENTER_HZ.get(mode, 0),
-                                            DET_HALF_HZ[mode])
-        # Only checked channels (and found ones) in this window can be
-        # stopped on.
-        mine = set(chans)
-        groups = self._scan_groups()
-        sq = np.array([self.squelch_for(b) if (b["id"] in groups or b.get("found")
-                                               or b.get("program"))
-                       and int(f) in mine else np.inf for f, b in zip(fa, bands)])
-        # AM windows checked here: a sideband hit near one of their carriers
-        # is that AM station's sideband, and is left to the AM channel.
-        am_on = [b for b in BANDS if b["overlay"] and b["id"] in groups]
+        hits = self._window_hits(x, freqs, psd, c, chans)
         d = self.direction
+        strongest = self.stop_order == "strongest" and not self.seek
         best = None
-        for i in np.where(sa >= sq)[0]:
-            f, s, md, b = int(fa[i]), float(sa[i]), ma[i], bands[i]
-            # A strong signal spills into the channels beside it. Count a hit
-            # only where it peaks, among channels measured the same way, so a
-            # locked-out carrier does not light up its neighbors.
-            same = ma == md
-            near = same & (np.abs(fa - f) <= PEAK_MODE_HZ.get(md, PEAK_HZ))
-            if s < sa[near].max() or self.is_locked_out(f):
-                continue
-            if sa[same & (np.abs(fa - f) <= SPILL_MODE_HZ.get(md, SPILL_HZ))].max() - s >= SPILL_DB:
-                continue                            # a stronger neighbor's spill
+        here = strongest and self.pending is not None and self.pending[0] == c
+        cand = []
+        for f, s, b in hits:
             if self.pos is not None and (f - self.pos) * d <= 0:
                 continue                            # behind the cursor
-            if b["overlay"] and b["mode"] == "AM" and not am_carrier(x, c, f):
-                continue                            # no carrier: sideband, not AM
-            if md in ("LSB", "USB") and any(
-                    o["lo"] * 1e6 - 6_000 <= f <= o["hi"] * 1e6 + 6_000 for o in am_on):
-                g = [h for h, o in OVERLAY_CHANNELS if o in am_on and abs(h - f) <= 6_000]
-                if any(am_carrier(x, c, h) for h in g):
-                    continue                        # an AM station's sideband
-            # The next signal in the scan direction, not the strongest.
-            if best is None or (f - best[0]) * d < 0:
+            if f in self.served:
+                continue                            # stopped on already, this time past
+            if here and f not in self.pending[1]:
+                continue                            # not in the first look: next sweep
+            cand.append(f)
+            # The next signal in the scan direction, or with Strongest
+            # first the strongest. A seek always means the next one.
+            if best is None or ((s > best[1]) if strongest else (f - best[0]) * d < 0):
                 best = (f, s, b)
+        if best and strongest:
+            if here:
+                self.pending[1].discard(best[0])
+            else:
+                self.pending = (c, set(cand) - {best[0]})
         self.last_window = c
         self.sweep_acc += self.clock - t0
         # A seek means the next signal, but channels in this position's DC
@@ -2542,6 +2853,7 @@ class Scanner:
             if self.pos is not None:                # after a look, never back
                 pos = max(pos, self.pos) if d > 0 else min(pos, self.pos)
             self.pos = pos
+            self._new_pass()
             self.win_i += d
             if not 0 <= self.win_i < len(self.windows):
                 self.last_sweep_s = round(self.sweep_acc, 2)
@@ -2562,9 +2874,138 @@ class Scanner:
             self._lock(*best)
         self.status()
 
-    def _lock(self, f, snr, band=None, manual=False):
+    def _new_pass(self):
+        """The cursor moved: Strongest first starts afresh."""
+        self.served.clear()
+        self.pending = None
+
+    def _wide_in_view(self):
+        """Wide signals in or beside the tuner's window, for the page."""
+        c = self.center
+        if c is None:
+            return []
+        return [[lo, hi] for lo, hi, t in self.wide
+                if t > self.clock and hi >= c - USABLE_HZ and lo <= c + USABLE_HZ]
+
+    def _wide_seen(self, freqs, psd, c):
+        """The wide signals to pass over at this look: those it finds, and
+        those found lately beyond its edges. What this look covers it
+        measures afresh, so a wide signal that has gone is forgotten here.
+        A short run at the mask or the window's edge counts when it adjoins
+        a wide signal already known, and stretches with no more than a DC
+        mask between them are one."""
+        if not self.wide_check:
+            return []
+        now = self.clock
+        lo_w, hi_w = c - USABLE_HZ, c + USABLE_HZ
+        kept = [(lo, hi, t) for lo, hi, t in self.wide
+                if t > now and not (lo >= lo_w and hi <= hi_w)]
+        whole, parts = wide_spans(freqs, psd, c, DC_MASK_HZ, USABLE_HZ)
+        spans = [(lo, hi, t) for lo, hi, t in kept] + [(lo, hi, now + WIDE_KEEP_S) for lo, hi in whole]
+        join = 2 * DC_MASK_HZ + 2 * WIDE_BLOCK_HZ
+        for lo, hi in parts:
+            if any(lo - join <= h and hi + join >= l for l, h, _ in spans):
+                spans.append((lo, hi, now + WIDE_KEEP_S))
+        merged = []
+        for lo, hi, t in sorted(spans):
+            if merged and lo - merged[-1][1] <= join:
+                a, b, u = merged[-1]
+                merged[-1] = (a, max(b, hi), max(u, t))
+            else:
+                merged.append((lo, hi, t))
+        self.wide = merged
+        return [(lo, hi) for lo, hi, _ in merged if hi >= lo_w and lo <= hi_w]
+
+    def _window_hits(self, x, freqs, psd, c, chans, extra=None):
+        """The signals a look at the window centered on `c` can stop on:
+        (f, snr, band) for each channel in `chans` (and each found channel
+        or program pick in view) above its squelch, where its signal
+        peaks, not skipped, and not an AM station's sideband. The sweep
+        chooses among them; a hold watches them."""
+        # Measure every known channel in view, checked or not, so a signal
+        # on an unchecked group's channel is seen where it peaks and does
+        # not make a checked neighbor a few kHz away look like a hit. Found
+        # channels are measured the same way.
+        known = self._known_in(c)
+        # Channels off the band plan's list, or in a mode of their own:
+        # found channels in discovery, a program's picks while it runs. A
+        # pick on a plan channel replaces it, so its mode and digital hint
+        # are the ones used.
+        given = extra is not None                   # a priority look's picks
+        if not given:
+            extra = (self._picks if self.program_run else
+                     self.found if self.discover else {})
+        fx = sorted(f for f in extra if DC_MASK_HZ < abs(f - c) <= USABLE_HZ)
+        if fx and (self.program_run or given):
+            known = known[~np.isin(KNOWN_F[known], fx)]
+        fa, ma = KNOWN_F[known], KNOWN_MODE[known]
+        bands = [KNOWN_BAND[k] for k in known]
+        if fx:
+            fa = np.concatenate([fa, np.array(fx, dtype=np.int64)])
+            ma = np.concatenate([ma, np.array([extra[f]["mode"] for f in fx])])
+            bands = bands + [extra[f] for f in fx]
+        sa = np.full(len(fa), -np.inf)
+        for mode in DET_HALF_HZ:
+            sel = ma == mode
+            if sel.any():
+                sa[sel], _ = channel_snr_db(psd, freqs, fa[sel] + DET_CENTER_HZ.get(mode, 0),
+                                            DET_HALF_HZ[mode])
+        # Only checked channels (and found ones) in this window can be
+        # stopped on.
+        mine = set(chans)
+        groups = self._scan_groups()
+        sq = np.array([self.squelch_for(b) if (b["id"] in groups or b.get("found")
+                                               or b.get("program"))
+                       and int(f) in mine else np.inf for f, b in zip(fa, bands)])
+        # AM windows checked here: a sideband hit near one of their carriers
+        # is that AM station's sideband, and is left to the AM channel.
+        am_on = [b for b in BANDS if b["overlay"] and b["id"] in groups]
+        wide = self._wide_seen(freqs, psd, c)
+        hits = []
+        for i in np.where(sa >= sq)[0]:
+            f, s, md, b = int(fa[i]), float(sa[i]), ma[i], bands[i]
+            if md == "NFM" and any(lo - WIDE_EDGE_HZ <= f <= hi + WIDE_EDGE_HZ for lo, hi in wide):
+                continue                            # inside a wide signal: not a channel
+            # A strong signal spills into the channels beside it. Count a hit
+            # only where it peaks, among channels measured the same way, so a
+            # locked-out carrier does not light up its neighbors.
+            same = ma == md
+            near = same & (np.abs(fa - f) <= PEAK_MODE_HZ.get(md, PEAK_HZ))
+            if s < sa[near].max() or self.is_locked_out(f):
+                continue
+            if sa[same & (np.abs(fa - f) <= SPILL_MODE_HZ.get(md, SPILL_HZ))].max() - s >= SPILL_DB:
+                continue                            # a stronger neighbor's spill
+            if b["overlay"] and b["mode"] == "AM" and not am_carrier(x, c, f):
+                continue                            # no carrier: sideband, not AM
+            if md in ("LSB", "USB") and any(
+                    o["lo"] * 1e6 - 6_000 <= f <= o["hi"] * 1e6 + 6_000 for o in am_on):
+                g = [h for h, o in OVERLAY_CHANNELS if o in am_on and abs(h - f) <= 6_000]
+                if any(am_carrier(x, c, h) for h in g):
+                    continue                        # an AM station's sideband
+            hits.append((f, s, b))
+        return hits
+
+    def _lock(self, f, snr, band=None, manual=False, priority=False):
         band = band or self.chan[f]
-        self.pos = f
+        look = priority                             # found by a priority look, not the sweep
+        if not priority and not manual and self._priority_active():
+            # The sweep stopped on a priority pick: the pick's own channel,
+            # so its tone or code decides, and the stop is a priority one.
+            pf = next((p for p in self.prio if abs(p - f) <= LOCKOUT_TOL_HZ), None)
+            if pf is not None and band.get("mode") == self.prio[pf]["mode"]:
+                band, priority = self.prio[pf], True
+        # Strongest first leaves the cursor short of the weaker hits it went
+        # past, and remembers this one so the next look does not stop on it
+        # again; every other stop moves the cursor to it. A priority look's
+        # stop leaves the sweep exactly where it was.
+        served = not manual and not self.seek and self.stop_order == "strongest" and not look
+        if look:
+            pass
+        elif served:
+            self.served.add(f)
+        else:
+            self.pos = f
+            self._new_pass()
         fs, off = LOCK[band["mode"]]
         if manual:
             # A typed or stepped frequency. If it is already inside the
@@ -2586,7 +3027,8 @@ class Scanner:
                            wall=time.strftime("%H:%M:%S"), manual=manual,
                            utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                            park=manual or self.seek,
-                           demod=ChannelDemod(fs, off, band["mode"]))
+                           demod=ChannelDemod(fs, off, band["mode"]), served=served,
+                           priority=priority, look=look, preempt=None)
         nfm = band["mode"] == "NFM"
         # A program pick with its digital mode known: dsd-neo starts in that
         # mode alone. Digital only: straight to it, no check's wait. Analog
@@ -2631,10 +3073,67 @@ class Scanner:
         if hint and not self.locked["mixed"]:
             self._go_digital(self.locked)
             self.locked["via"] = f"program: {hint}"
+        if self.paused and not manual:
+            # A stop begun with Hold on (a mixed channel turning back to
+            # analog) is held as the one before it was, or a check could
+            # release it and leave the scan paused on nothing.
+            self._hold_stop(self.locked)
+
+    def _watch(self, L, raw):
+        """While holding, the radio still delivers the whole window: look at
+        it as the sweep would, on samples already read. The activity map
+        keeps filling, and L["watch"] holds the other signals that a sweep
+        look would stop on, strongest first. No radio time, no audio gap."""
+        L["watched"] = self.clock
+        c, ant = self.center, L["band"]["antenna"]
+        if c is None:
+            return
+        tail = raw[-NFFT * FRAMES:]                        # the length of a sweep look
+        off, psd = block_psd(tail, SWEEP_FS, NFFT)
+        freqs = c + off
+        # The held channel is left out of the map: looked at only while it
+        # is held, it would read busier than it is.
+        md = L["band"]["mode"]
+        away = np.abs(freqs - L["f"]) > max(2 * DET_HALF_HZ.get(md, 6_250), 12_500)
+        self.activity.observe(freqs[away], psd[away], c, self.squelch_db, DC_MASK_HZ, USABLE_HZ)
+        self.activity.save(ACTIVITY_SAVE_S)
+        if L.get("watch_c") != (c, ant):
+            L["watch_chans"] = [f for f, b in self.chan.items() if b["antenna"] == ant
+                                and DC_MASK_HZ < abs(f - c) <= USABLE_HZ]
+            L["watch_c"] = (c, ant)
+        held = {L["f"], L.get("home", L["f"])}
+        hits = [h for h in self._window_hits(tail, freqs, psd, c, L["watch_chans"])
+                if h[0] not in held]
+        if self._preemptible(L):
+            # Priority picks in view: watched here, at no cost.
+            ph = self._priority_hits(tail, freqs, psd, c, ant, held)
+            if ph:
+                f, snr, b = max(ph, key=lambda h: h[1])
+                L["preempt"] = (f, snr, b, c, self.clock)
+                hits = [h for h in hits if h[0] != f] + [(f, snr, b)]
+            elif L.get("preempt") and L["preempt"][3] == c:
+                L["preempt"] = None                         # gone again
+        L["watch"] = sorted(hits, key=lambda h: -h[1])
 
     def _locked_step(self):
         L = self.locked
-        x = L["chan"].process(self._read(LOCK_READ))       # 50 ms, at L["fs"]
+        raw = self._read(LOCK_READ)
+        if self.clock - L.get("watched", -WATCH_S) >= WATCH_S:
+            self._watch(L, raw)
+        if not L.get("digital") and self._preemptible(L) and self._priority_due():
+            # Priority picks outside the window: a quick look there and
+            # back (a gap of a few tens of ms in the audio). Not on a
+            # digital stop, where the decoder would lose its sync; not on
+            # another antenna, which costs a pause of the stream.
+            c0 = self.center
+            hit = self._priority_look(ant=L["band"]["antenna"], seen_from=c0)
+            if self.center != c0:
+                self.radio.tune(c0)
+                self.center = c0
+                self._skip(int(SETTLE_S * SWEEP_FS))
+            if hit:
+                L["preempt"] = hit + (self.clock,)
+        x = L["chan"].process(raw)                         # 50 ms, at L["fs"]
         freqs, psd = block_psd(x, L["fs"], 1024 * (L["fs"] // LOCK_FS))
         md = L["band"]["mode"]
         snr, _ = channel_snr_db(psd, freqs, [L["off"] + DET_CENTER_HZ.get(md, 0)], DET_HALF_HZ[md])
@@ -2700,6 +3199,8 @@ class Scanner:
                 L["protos"].add(str(sysrec["protocol"]))
             if L["protos"] and L.get("sync_at") is None:
                 L["sync_at"] = self.clock              # dsd-neo's first sync, for Heard
+            if self._nonp25_handoff(L):
+                return True
             if sysrec.get("cc_freq_hz"):
                 L["cc"] = int(sysrec["cc_freq_hz"])
             if L.get("prog") and self._program_digital(L):
@@ -2729,6 +3230,8 @@ class Scanner:
         elif L["admitted"]:
             self.on_audio(np.zeros_like(audio))
         self.blocks += 1
+        if self._take_over(L):
+            return
         if self.blocks % 4 == 0:
             self.status()
         # The sound checks judge what passed the rest: the classifier listens
@@ -2759,6 +3262,27 @@ class Scanner:
             elif (self.carrier_check and self.clock - L["last_audio"] > DEAD_S
                   and self._reject(L["f"], SKIP_S, "steady carrier, no audio", "carrier")):
                 self._release("steady carrier, no audio")
+
+    def _take_over(self, L):
+        """A priority pick active while another stop holds: take over at the
+        held channel's next pause, or at once (the Priority setting)."""
+        P = L.get("preempt")
+        if P and self.clock - P[4] > PRIORITY_STALE_S:
+            L["preempt"] = P = None
+        if not P or not self._preemptible(L):
+            return False
+        if self.preempt == "pause" and L["open"]:
+            return False
+        f, snr, b, c, _ = P
+        self._release(f"priority: {b['group']} active")
+        if self.center != c:
+            self.radio.configure(SWEEP_FS, SWEEP_BW, b["antenna"])
+            self.radio.tune(c)
+            self.center = c
+            self._skip(int(SETTLE_S * SWEEP_FS))
+        self._lock(f, snr, b, priority=True)
+        self.status()
+        return True
 
     def _stop_code(self, L, fam):
         """The access code read most often on this stop for family `fam`, as
@@ -2845,8 +3369,21 @@ class Scanner:
         audio that is not four-level FSK, analog voice is back. The
         digital stop ends and an analog stop starts on the same channel.
         True if it switched."""
+        # dsd-neo still syncing is still digital: a DMR repeater sends idle
+        # frames for seconds after a call, which the four-level check (P25
+        # and Fusion's C4FM) does not know and which read as quieted FM.
+        # Taken for analog voice, they played as hash (K3ARL held, 2026-12-24).
+        if self.blocks % 2 == 0 and hasattr(self.digital, "read_codes"):
+            try:
+                self.digital.read_codes()
+            except Exception:
+                pass
+        n = getattr(self.digital, "sync_n", 0)
+        if n != L.get("sync_n", 0):
+            L.update(sync_n=n, last_sync=self.clock)
         if (L["f"] != L["home"] or self.digital.calls
                 or self.clock - L["last_voice"] < MIXED_ANALOG_S
+                or self.clock - L.get("last_sync", -1e9) < MIXED_ANALOG_S
                 or self.clock - L["dig_start"] < MIXED_ANALOG_S):
             return False
         q = L.setdefault("mix_q", Quality())
@@ -2898,8 +3435,13 @@ class Scanner:
         m = q.measure()
         L["quality"] = m
         if L["p25_only"]:
-            if m["p25"]:
+            # A held pick known to be digital also goes to dsd-neo on noise,
+            # as it would unheld: DMR and NXDN read as no FM quieting, not
+            # as P25, and would otherwise play as hash for the whole hold.
+            if m["p25"] or (L.get("hint") and m["noise"]):
                 self._go_digital(L)
+                if L.get("hint") and not m["p25"]:
+                    L["via"] = f"program: {L['hint']}"
             return False
         L.setdefault("noise_dbs", []).append(m["noise_db"])
         hinted = bool(L.get("hint"))
@@ -3049,6 +3591,31 @@ class Scanner:
             self._maybe_admit(L)
         return False
 
+    def _nonp25_handoff(self, L):
+        """A stop the noise check handed to dsd-neo, which names only
+        protocols other than P25: the Non-P25 digital check's action
+        applies, as it would had that check heard the buzz itself (the
+        noise check fires first, so it never got the chance). Decided a
+        second after the first sync, since false NXDN and dPMR syncs often
+        come beside a real P25 one. True if the stop is released."""
+        if (not L.get("probe_n") or not self.buzz_check or not L["protos"]
+                or L.get("manual") or L.get("seek") or L.get("held") or self.paused
+                or L.get("nonp25_seen") or self.clock - L["sync_at"] < NONP25_WAIT_S):
+            return False
+        L["nonp25_seen"] = True
+        if any(p.startswith("P25") for p in L["protos"]) or self._act("digital") not in ("pass", "temp", "list"):
+            return False
+        home = L.get("home", L["f"])
+        why = f"non-P25 digital ({', '.join(sorted(L['protos']))}), by the Non-P25 check"
+        n = self.strikes.get((home, "digital"), 0) + 1
+        self.strikes[(home, "digital")] = n
+        if self._act("digital") == "list" and n < CHECK_STRIKES:
+            self._skip_freq(home, NOISE_SKIP_S, f"{why}: {n} of {CHECK_STRIKES} for the skip list")
+        elif not self._reject(home, BUZZ_SKIP_S, why, "digital"):
+            return False
+        self._release(why)
+        return True
+
     def _reject_check(self, L, kind, m):
         """Release a channel the static or digital check rejected."""
         f = L["f"]
@@ -3080,7 +3647,8 @@ class Scanner:
 
     def _hold_stop(self, L):
         """Hold pressed on a stop: from then on it is checked as a seek's
-        stop is, not at all but for P25 with Digital on. Otherwise a check
+        stop is, not at all but for P25 with Digital on and a pick's own
+        digital mode (DMR read as noise goes to dsd-neo). Otherwise a check
         could release it and leave the scan paused on nothing (the chain
         matrix's transport run, 2026-12-23). A stop already handed to
         dsd-neo stays with it."""
@@ -3088,7 +3656,9 @@ class Scanner:
             return
         nfm = L.get("tone_det") is not None
         L["held"] = True
-        L["p25_only"] = nfm and self.digital_on
+        # P25 with Digital on, and a pick's own digital mode whatever the
+        # setting, as the stop would have unheld.
+        L["p25_only"] = nfm and (self.digital_on or bool(L.get("hint")))
         if not L["p25_only"]:
             L["q"] = None
         elif L.get("q") is None:
@@ -3107,8 +3677,14 @@ class Scanner:
 
     def _release(self, why):
         L = self.locked
+        calls = None
         if L.get("digital"):
             self.digital.end()
+            if hasattr(self.digital, "recorded"):
+                raw = self.digital.recorded()
+                calls = self._audible_calls(raw)
+                if raw and not calls:
+                    L["voiced"] = False             # a few frames, not a call
             # Left like a timed hold's channel, so the others get a look; a
             # system that gave no voice at all, longer.
             home = L["home"]
@@ -3126,8 +3702,12 @@ class Scanner:
             if self.clock + wait > self.skips.get(home, 0):
                 self._skip_freq(home, wait, why_skip)
             L["f"] = home
+        # band: the group the frequency belongs to, as _tag_bands files
+        # entries on load, so Heard's tree puts a program pick or a found
+        # channel under its own group, not "Outside the band list" (the
+        # channel's own band is "program" or "found"). group keeps its name.
         log = dict(type="log", time=L["wall"], f=L["f"], group=L["band"]["group"],
-                   band=L["band"]["id"],
+                   band=band_for(L["f"])["id"],
                    demod=L["band"]["mode"],
                    seconds=round(L["last_open"] - L["start"], 1),
                    # How long the scanner stayed; `seconds` is the time open.
@@ -3149,6 +3729,8 @@ class Scanner:
             log.update(s)
         if L.get("via"):
             log["found_by"] = L["via"]
+        if L.get("priority"):
+            log["priority"] = True
         if L.get("classified"):
             # Checks set to play and classify that fired on this stop.
             log["checks"] = L["classified"]
@@ -3187,7 +3769,6 @@ class Scanner:
             log.update(digital=d, talkgroups=L["tgs"], why=f"{why}; {what}")
             if L.get("tg_ids"):
                 log["talkgroup_ids"] = sorted(L["tg_ids"])[:64]
-            calls = self.digital.recorded() if hasattr(self.digital, "recorded") else []
             if calls:
                 # dsd-neo's per-call recordings, in recordings/digital/.
                 for c in calls:
@@ -3205,8 +3786,28 @@ class Scanner:
         self._save_heard()
         self.on_log(log)
         self.locked = None
-        self.pos = L["f"]
+        if not L.get("served") and not L.get("look"):
+            self.pos = L["f"]
+            self._new_pass()
         self._seat()
+
+    def _audible_calls(self, calls):
+        """The calls whose recordings can hold speech (audible_call); the
+        rest are deleted."""
+        d = getattr(self.digital, "rec_dir", None)
+        if not d:
+            return list(calls)
+        kept = []
+        for c in calls:
+            path = os.path.join(d, c["file"])
+            if audible_call(path):
+                kept.append(c)
+            else:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        return kept
 
     def _late_calls(self):
         """Calls dsd-neo published while it was being stopped (see
@@ -3216,10 +3817,14 @@ class Scanner:
             seq, calls = self.digital.late.pop(0)
             hid = self._dig_stops.pop(seq, None)
             h = next((h for h in self.heard if h.get("id") == hid), None) if hid else None
-            if h is None:
+            calls = self._audible_calls(calls)
+            if h is None or not calls:
                 continue
             for c in calls:
                 c["path"] = os.path.join(self.digital.rec_dir, c["file"])
+            if h.get("digital") and not h["digital"].get("voice"):
+                h["digital"]["voice"] = True        # the call came after the stop ended
+                h["why"] = h["why"].replace(", no voice decoded", ", voice decoded")
             h.setdefault("calls", []).extend(calls)
             h["calls_dir"] = self.digital.rec_dir
             vt = voice_type(h)
@@ -3236,12 +3841,20 @@ class Scanner:
             return
         d = self.direction
         order = range(len(self.windows)) if d > 0 else range(len(self.windows) - 1, -1, -1)
+        if self.pending is not None:
+            # Strongest first, part way through a window: back to it, with
+            # the cursor where it was (perhaps still at the start).
+            for i in order:
+                if self.windows[i][0] == self.pending[0]:
+                    self.win_i = i
+                    return
         if self.pos is not None:
             for i in order:
                 if any((f - self.pos) * d > 0 for f in self.windows[i][2]):
                     self.win_i = i
                     return
         self.pos = None
+        self._new_pass()
         self.win_i = order[0]
 
     def run(self, stop):

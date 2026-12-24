@@ -107,6 +107,7 @@ The codes and talkgroups above are made up. `291` is NAC `123` in hex.
 | `analog` | boolean | no | With `digital` set: analog voice uses the channel too, as on a System Fusion repeater in automatic mode. Absent: `false`. |
 | `code` | object | no | The access code it must carry: `{"kind": "NAC", "value": 291}`. `kind` is `NAC` (P25 network access code, 1 to 4094, written in hex on the page as `NAC 123`), `CC` (DMR color code, 0 to 15) or `RAN` (NXDN radio access number, 0 to 63). Needs `mode` `NFM`; with `digital` set, the code must be that mode's. Absent: any code. |
 | `talkgroups` | array of integers | no | The talkgroups whose calls play, up to 64. A call on another talkgroup, or a call that names none, is muted. Needs `mode` `NFM`. Absent: every talkgroup. |
+| `priority` | boolean | no | A priority channel: watched in Discovery + priority and while the program runs, and switched to when active, even with another channel playing. Its tone and code still decide whether it plays. Absent: `false`. |
 | `group` | string | no | The band-plan group it was heard in. Informational. |
 | `source` | string | no | `observed`: the mode came from what was heard. `set`: entered or changed by hand. Defaults to `set`. |
 | `evidence` | object | no | What Heard recorded there when it was added: `stops`, `heard_s` (seconds open, summed), `first` and `last` (UTC), `peak_db`, `voice_type`, `protocol`. Informational, refreshed by adding the frequency again. |
@@ -186,13 +187,26 @@ groups checked on Bands to scan and off-grid discovery. Every check in the
 signal chain still applies. Turned off, the scanner goes back to the checked
 groups. The choice is remembered across restarts.
 
+Picks with `priority` true are watched while the program runs, and also
+in **Discovery + priority**, which scans the checked groups. The scanner
+plans its own tuner positions for them, each clear of the window's DC
+mask, and looks at them every 2 seconds while it sweeps. While another
+stop plays, a priority pick inside the tuner's window is watched from the
+samples already read; one outside it gets a look every 2 seconds, a gap of
+a few tens of milliseconds in the audio, except on a digital stop. An
+active priority pick takes over at the playing stop's next pause, or at
+once with **When a priority channel is active: At once**. A typed or
+stepped frequency, a seek, Hold, and another priority stop are never
+taken over. A priority stop leaves the scan's place unchanged: the scan
+resumes where it was.
+
 A pick with a `digital` mode is decoded by dsd-neo started for that mode
 alone, rather than trying every mode in turn:
 
 | Pick | What happens on a stop |
 |---|---|
 | `digital` set, `analog` absent or false | Handed to dsd-neo at once, without the noise, P25 or digital checks' half second to two seconds of listening first |
-| `digital` set, `analog` true | Listened to as any narrow FM channel: analog voice plays. When the P25 detector (which sees four-level FSK, so System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, it goes to dsd-neo in the pick's mode. Once dsd-neo has been silent for a second and the channel reads as FM voice for half a second, the digital stop ends and an analog stop begins on the same channel |
+| `digital` set, `analog` true | Listened to as any narrow FM channel: analog voice plays. When the P25 detector (which sees four-level FSK, so System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, it goes to dsd-neo in the pick's mode. Once dsd-neo has decoded no voice and logged no sync for a second (a DMR repeater's idle frames after a call keep it digital) and the channel reads as FM voice for half a second, the digital stop ends and an analog stop begins on the same channel |
 | no `digital` | The signal chain as configured, dsd-neo in its automatic mode |
 
 On a digital stop for a program with codes or talkgroups, the scanner

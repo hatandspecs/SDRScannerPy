@@ -606,7 +606,7 @@
       "antenna": "vhf_uhf",
       "default": false,
       "who": "Public safety and business in about a dozen large metro areas, on spectrum shared with TV channels 14 to 20.",
-      "notes": "Empty outside those metro areas. Off by default."
+      "notes": "Empty outside those metro areas, apart from TV: off by default. Checked elsewhere, stops on every channel across a whole 6 MHz block are a TV channel; the Wide signal check passes over them."
     },
     {
       "id": "33cm",

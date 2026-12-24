@@ -412,3 +412,34 @@ def test_weak_noise_is_still_rejected_without_dsd_neo():
     assert mine and all(h["peak"] < DIGITAL_PROBE_DB for h in mine)
     assert d.began == []
     assert mine[0]["why"].startswith("no FM quieting")
+
+
+def test_a_noise_handoff_the_decoder_names_non_p25_takes_the_non_p25_action():
+    # The noise check hands a strong noise-like stop to dsd-neo, which names
+    # NXDN. With Non-P25 digital on and set to Pass over, that stop is passed
+    # over for the check's time; with it set to Try the decoder, it stays.
+    for act, released in (("pass", True), ("decode", False)):
+        d = FakeDigital(system={"protocol": "NXDN, dPMR"})
+        s = Scanner(SimRadio(tx=NOISE_TX), enabled={"2m"}, digital=d, experimental=True)
+        s.command("digital", on=True)
+        s.command("digital_check", on=True)
+        s.command("check", name="digital", action=act)
+        s.command("hold", mode="timed", s=15)
+        logs = [h for h in lock_events(s, 5) if h["f"] == 146_520_000]
+        if released:
+            assert logs and "by the Non-P25 check" in logs[0]["why"], logs
+            assert logs[0]["stayed"] < 4
+            assert s.skips[146_520_000] - s.clock > BUZZ_SKIP_S - 60
+        else:
+            assert not logs and s.locked and s.locked.get("digital"), logs
+
+
+def test_a_noise_handoff_with_p25_is_left_to_the_decoder():
+    d = FakeDigital(system={"protocol": "P25p1"})
+    s = Scanner(SimRadio(tx=NOISE_TX), enabled={"2m"}, digital=d, experimental=True)
+    s.command("digital", on=True)
+    s.command("digital_check", on=True)
+    s.command("check", name="digital", action="pass")
+    s.command("hold", mode="timed", s=15)
+    assert not [h for h in lock_events(s, 5) if h["f"] == 146_520_000]
+    assert s.locked and s.locked.get("digital")

@@ -157,6 +157,27 @@ def test_recording_writes_wav_and_index(tmp_path):
     assert rows[0].endswith(",heard_id,flatness,spread,rms_db") and logs[0]["id"] in rows[1]
 
 
+def test_a_recording_with_nothing_to_hear_is_not_kept(tmp_path):
+    # A stop that ends before any audio is written (a header-only file), or
+    # with only silence: no file, no Heard recording, no index row. Audio
+    # the checks held back is still recorded (test above), so a released
+    # stop with something in it can be reviewed.
+    import classify
+    exp = classify.Experiment(model=FakeModel(0.1, 0.1, "Static"), rec_dir=str(tmp_path), sync=True)
+    exp.command("record", dict(on=True))
+    band = dict(group="2 m amateur", mode="NFM")
+    for hold, audio in ((1, None), (2, np.zeros(2_500, np.float32))):
+        L = dict(hold=hold, f=146_520_000, band=band)
+        exp.start(L)
+        if audio is not None:
+            exp.audio(L, audio)
+        log = dict(id=f"h{hold}", why="no FM quieting (noise or digital)")
+        exp.end(L, log)
+        assert "recording" not in log, log
+    assert [f for f in os.listdir(tmp_path) if f.endswith(".wav")] == []
+    assert not (tmp_path / "index.csv").exists()
+
+
 def test_an_older_index_keeps_its_own_columns(tmp_path):
     (tmp_path / "index.csv").write_text("file,mhz,group,mode,seconds,peak_db,voice,music,top,ended,label\n")
     s, exp = scanner_with(FakeModel(0.8, 0.1, "Speech"), tmp_path)

@@ -494,6 +494,7 @@ class Digital:
         self.system = None
         self.access = collections.Counter()   # this stop's codes: (kind, value, raw_kind) -> reports
         self._log_at = 0                # where this stop's part of the log starts
+        self.sync_n = 0                 # this stop's synced frames in the log, calls or not
         # Reading codes from the log is a convenience on top of the API:
         # three failures in a row switch it off for the session, and the
         # API's codes carry on. Nothing here may stop a digital stop.
@@ -671,6 +672,9 @@ class Digital:
             if not end:
                 return
             self._log_at += end
+            # Every synced frame, a DMR repeater's idle ones too: the
+            # scanner's sign that the channel is still digital between calls.
+            self.sync_n += ANSI.sub(b"", data[:end]).count(b"Sync:")
             found = log_codes(data[:end])
             if found:
                 self._count(found)
