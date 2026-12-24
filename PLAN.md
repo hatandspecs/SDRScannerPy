@@ -79,8 +79,9 @@ from any device, clear hold modes.
 
 **Chosen, in order of value for the effort:**
 
-1. **Priority channels** (planned): one channel checked every few
-   seconds, or only between transmissions. Keeps a known channel of
+1. **Priority channels** (built 2026-12-23, v0.2.0): program picks
+   marked priority, looked at every 2 s while scanning, taking over at
+   the held channel's next pause or at once. Keeps a known channel of
    interest from being missed while discovery continues.
 2. **Instant replay** (planned): the audio is already buffered. Lets a
    short transmission be judged after the fact.
@@ -90,7 +91,7 @@ from any device, clear hold modes.
    detection and squelch (planned). Separates users sharing a frequency;
    the observed tone or code is evidence for the Heard record.
 4. **A thin activity strip** for the current 8 MHz slice, not a full
-   waterfall (planned). Shows activity the sweep sees but does not stop
+   waterfall (built). Shows activity the sweep sees but does not stop
    on.
 5. **Scanner programs** (built 2026-12-22, Phase 6; `docs/program-format.md`):
    curated, versioned JSON built from Heard and the skip list, with named

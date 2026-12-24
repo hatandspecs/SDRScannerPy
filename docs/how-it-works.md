@@ -12,6 +12,26 @@ each position the scanner takes 8 ms of samples at 8 MS/s, estimates the
 spectrum with `scipy.signal.welch`, and compares every channel with the
 noise floor. It stops on the next channel above its group's squelch in
 the scan direction, past a cursor at the last frequency it was on.
+With *Strongest first* it stops on the strongest hit in the look
+instead, then visits the weaker hits it went past before the cursor
+moves on (`served` and `pending` in `scanner.py`), so a strong channel
+cannot hold the scan in one window. In 3 h 14 min on the RSPduo on
+2026-12-23 (1,496 stops) the longest stretch with every stop inside
+7 MHz was 3.5 minutes.
+
+**Wide signals.** A digital TV channel or a wideband data carrier fills
+a megahertz or more evenly, and every narrow FM channel inside it reads
+above the squelch. `wide_spans` cuts each look into 50 kHz blocks and
+takes the median power of each, so a narrow carrier at a block edge
+cannot fake a wide signal; a run of blocks at least 1 MHz long, every one
+6 dB or more above the floor, is a wide signal. Channels inside it, or
+within 12.5 kHz of its edges, are not stopped on, and the span is
+remembered for 120 s of radio time, joined across the DC mask. It shows
+as a violet bar along the top of the activity strip. Before the check,
+the scanner stopped on UHF T-band TV channels channel by channel at
+about 15 dB; on 2026-12-24 with T-band checked it passed over them twice
+and Heard held no stop on a TV carrier. *Wide signal* on the signal
+chain turns it off.
 
 **The activity map.** The same spectrum covers far more than the
 channels being checked, so every look also goes into an activity map
@@ -30,6 +50,42 @@ stopped on like them, and Heard names its group *Found by the activity
 map*. At most 40 are kept, the busiest first. This is coarse-to-fine
 discovery without extra radio time: the coarse view is the whole window
 on every look, the fine one the lock on a single channel.
+
+**Priority channels.** A program pick can be marked priority. In
+*Discovery + priority* and in *Program*, `plan_looks` groups the
+priority picks into as few tuner positions as it can, each pick at
+least 12.5 kHz clear of its position's DC mask (29 picks took 4
+positions on one antenna on 2026-12-23). While sweeping, the scanner
+looks at those positions every 2 s. While holding a stop, picks inside
+the held window are watched on samples it is already reading; picks
+outside it get a quick look there and back on the same antenna, a gap
+of a few tens of milliseconds in the audio, and never during a digital
+stop, where dsd-neo would lose its sync. An active pick takes over at
+the held channel's next pause (the default) or at once. A typed,
+stepped, sought or held stop is never taken over, and neither is
+another priority stop. A pick's tone or access code still decides its
+own stop, so a priority repeater keyed by a different user's tone is
+passed over as *not in the program*. A missed call leaves no record, so
+the count of takeovers shows the mechanism works, not how many calls it
+missed: on 2026-12-23, 30 takeovers in 3 h 14 min, each followed by a
+stop on the pick, and 188 priority stops on 12 picks, 27% of the
+receiver's time.
+
+**Mixed channels.** A pick marked both digital and analog (a System
+Fusion repeater in automatic mode) starts as analog and goes to dsd-neo
+when a check sees digital. It turns back to analog once dsd-neo has
+decoded no voice and logged no sync for a second and the channel reads
+as FM voice for half a second. The sync condition was added on
+2026-12-24: a DMR repeater's idle frames after a call read as quieted
+FM, so a held DMR pick marked mixed turned analog after every call and
+played the data as hash. A stop that begins while Hold is on is held
+too.
+
+**Decoded calls.** A call dsd-neo records that is shorter than 0.5 s or
+never above 200 in its 16-bit samples is deleted (`audible_call`), and
+a stop whose calls were all such counts as no voice decoded. Of 89
+calls recorded overnight on 2026-12-22, 61 were voice by ear and most
+of the rest were fragments under half a second.
 
 **Listening.** The radio stays at 8 MS/s. The channel is cut out in
 software by `demod.Channelizer` (two `scipy.signal.upfirdn` stages, /8

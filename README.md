@@ -49,6 +49,10 @@ remember.**
   Broadcast, HF, VHF and UHF. The plan is a JSON file, so another
   country's or a local plan can replace it. Every channel in a window is
   compared with the noise floor on each look; no channel list is needed.
+  A look with several hits stops on the next in the scan direction or,
+  with *Strongest first*, on the strongest, then visits the weaker ones.
+  A TV channel or other wideband signal is recognized and passed over,
+  not stopped on channel by channel.
 - **Keeps an activity map of everything it sees.** Each look covers
   about 7 MHz, and all of it goes into a map kept between runs: how often
   each 2.5 kHz slice was busy, how strong it got, and when. Busy spots off
@@ -69,6 +73,9 @@ remember.**
   to identify the protocol, decode clear voice, and follow trunked
   calls. It decodes only unencrypted signals; it does not attempt
   encrypted or scrambled traffic.
+- **Watches priority channels.** Picks marked priority are checked every
+  2 seconds while scanning, in *Discovery + priority* or *Program*, and
+  take over the current stop at its next pause, or at once.
 - **Five ways to spend time on a signal:** play it for a set time, hold
   it until skipped, stay until it stops, stay until it stops or a time
   limit, or stay until it has been quiet for a set time (for
@@ -77,9 +84,11 @@ remember.**
   time, frequency, group, how long it stayed, level, tone, the signal
   measurements, the reason it moved on, the digital protocol, access
   code (P25 NAC, DMR color code, NXDN RAN) and talkgroups, the kind of voice heard (analog or the digital mode), links
-  to recordings, and a note. The skip list holds the operator's
-  decisions about where not to spend time, temporary or permanent. Both
-  can be exported, imported and cleared.
+  to recordings, and a note. Right-click a recording to show it in its
+  folder or copy its path. The skip list holds the operator's
+  decisions about where not to spend time, temporary or permanent, single
+  frequencies or ranges (`488-494`). Both can be exported, imported and
+  cleared.
 - **Turns discovery into a scanner program.** Right-click what Heard
   found to add it to the program, with its mode, tone or access code and
   the evidence, or to exclude just that tone, code or talkgroup; add the
@@ -119,7 +128,7 @@ radio, or only on the simulator or in dsd-neo's own documentation.
 | CW (Morse) | By band plan | Plays as a tone; not decoded to text | Simulator only |
 | CTCSS tones (all 50) | Yes | Not applicable: recorded, and a program filters on them | Yes |
 | P25 Phase 1 | Yes: its four-level FSK signature, then dsd-neo | Clear voice, and trunked calls followed | Yes |
-| P25 Phase 2 | Through dsd-neo | Clear voice | Not yet seen |
+| P25 Phase 2 | Through dsd-neo | Clear voice | dsd-neo reported Phase 2 voice on 4 stops (2026-12-23); not yet checked by ear |
 | DMR | Yes: dsd-neo (the P25 check also fires on it) | Clear voice | Yes |
 | NXDN, dPMR, System Fusion | Through dsd-neo | Clear voice | Identified on the air; voice not yet decoded |
 | D-STAR, M17 | Through dsd-neo | Clear voice | Not yet seen |
@@ -127,6 +136,7 @@ radio, or only on the simulator or in dsd-neo's own documentation.
 | Talkgroups and trunked control channels | Yes, from dsd-neo | Calls followed and filtered per talkgroup | Yes for P25; per-talkgroup filtering simulator only |
 | Other digital signals | As "digital buzz", handed to dsd-neo to try | Only if dsd-neo syncs | Yes |
 | Static, noise and steady carriers | Yes: the static, noise squelch and steady-carrier checks | Passed over, not played | Yes |
+| Wide signals (digital TV, wideband data) | Yes: a megahertz or more filled evenly | Passed over, not stopped on | Yes, UHF T-band TV |
 | Speech, music and other sounds | Yes: YAMNet | Not applicable: a verdict on what plays | Yes |
 
 **Not detected or decoded:** DCS codes, DTMF, MDC-1200, encrypted
@@ -138,19 +148,23 @@ band plan are reached by typing the frequency or adding a program pick.
 
 ### How far each part has been tested
 
-Implemented is not the same as shown on the air. As of 2026-12-23:
+Implemented is not the same as shown on the air. As of 2026-12-24:
 
 | Part | Status |
 |---|---|
 | Sweep, NFM/AM/WFM listening, noise squelch, P25 check, CTCSS | Hardware-tested on the RSPduo, including a 10-hour unattended run |
-| Activity map and off-grid found channels | Simulator-tested; not yet run on the air |
+| Activity map and off-grid found channels | On air: found channels stopped on and listed in Heard as *Found by the activity map* |
+| Strongest first | On air (2026-12-23, 3 h 14 min, 1,496 stops): the longest stretch inside one 7 MHz window was 3.5 minutes |
+| Wide signal check | On air (2026-12-24): UHF T-band TV channels passed over twice, no stop on a TV carrier |
+| Priority channels | On air (2026-12-23, 3 h 14 min): 29 picks in 4 tuner positions; 188 priority stops on 12 picks, 27% of the time; 30 takeovers, each followed by a stop on the pick. A missed call leaves no record, so the miss rate is unmeasured |
 | Sideband (LSB/USB) and the HF groups | Simulator only |
 | Static check | Hardware-tested; scored by ear on two runs (16 of 19, then 19 of 19, rejected stops judged correctly) |
 | Non-P25 digital check | Hardware-tested; experimental |
 | Speech detection (YAMNet) | Hardware-tested; scored by ear (23 of 23, then 15 of 15, speech calls confirmed) |
 | dsd-neo protocol identification | On air: P25, DMR, NXDN, dPMR and System Fusion syncs seen |
-| Clear digital voice decoded | On air: DMR and P25. Of 89 calls recorded overnight (2026-12-22), 61 were judged voice by ear, many copyable; most of the rest were fragments under half a second. Two changes for that (the stop's first seconds now go to dsd-neo, and a call in progress holds the stop) are simulator-tested only |
+| Clear digital voice decoded | On air: DMR and P25. Of 89 calls recorded overnight (2026-12-22), 61 were judged voice by ear, many copyable; most of the rest were fragments under half a second, which are now deleted (under 0.5 s or silent). On 2026-12-23, 72 stops decoded voice, 70 of them with recorded calls |
 | Trunked call following | On air: P25 calls followed from a control channel to their voice channels, recorded, and confirmed copyable by ear (2026-12-22); DMR trunked voice not yet decoded |
+| Trunking check (control channels) | On air (2026-12-23): fired 32 times on *Pass over*, then on *Follow its calls* 7 stops followed calls, 4 with voice. Control channels took 18% of the receiver's time, against 52% in the 10-hour run before the check, with different groups and hours, so the two are not a controlled comparison |
 | D-STAR, System Fusion and NXDN voice | Implemented through dsd-neo; not yet decoded on air |
 | Radio recovery after errors | Tested against simulated failures; not yet exercised by a real fault |
 | RTL-SDR | Hardware-tested on an RTL-SDR Blog V4 (2026-12-22): its numbers measured with `tools/radio_probe.py`, then 25 minutes scanning 2 m and 70 cm with recording and digital identification. No HF: it tunes 24 MHz and up. Other RTL-SDR models are unmeasured |
@@ -159,12 +173,12 @@ Implemented is not the same as shown on the air. As of 2026-12-23:
 | Signal chain panel (each check's switch and action) | Hardware-run on the RSPduo and the RTL-SDR (2026-12-22), every action set in turn |
 | Scanner programs (Program tab, load, edit, export, scanning one) | The page's whole workflow tested in a browser on the simulator; programs built from Heard and scanned on both radios (2026-12-22) |
 | Access codes in Heard | On air (2026-12-23): every P25 (22) and DMR (49) stop dsd-neo identified got its code, nearly all from dsd-neo's log. NXDN RAN not yet seen |
-| Program matching on tones, access codes and talkgroups (format version 2) | Simulator-tested against a stand-in dsd-neo, and the editor checked in a browser; not yet run on the air |
-| A pick's known digital mode | On air, both radios (2026-12-22): the stop reaches dsd-neo at once instead of after about 0.55 s of checks; dsd-neo's own sync time is unchanged (median 0.8 to 0.9 s either way). The return from digital to analog on a mixed (System Fusion) channel is simulator-tested only |
+| Program matching on tones, access codes and talkgroups (format version 2) | Tones on air (2026-12-23): 24 priority stops passed over as *not in the program* when the pick's tone was absent. Access codes and talkgroups simulator-tested against a stand-in dsd-neo, and the editor checked in a browser; not yet run on the air |
+| A pick's known digital mode | On air, both radios (2026-12-22): the stop reaches dsd-neo at once instead of after about 0.55 s of checks; dsd-neo's own sync time is unchanged (median 0.8 to 0.9 s either way). On a DMR repeater marked mixed, the return to analog fired on idle frames after each call; fixed 2026-12-24 by waiting for dsd-neo's syncs to stop, simulator-tested since. The return on a System Fusion repeater is simulator-tested only |
 
-Planned: priority channels, replaying the last transmission, an
-activity strip, a CHIRP CSV bridge for programs, and testing the radios
-built in but not yet tried.
+Planned: replaying the last transmission, a CHIRP CSV bridge for
+programs, testing the radios built in but not yet tried, and the
+capability additions in [PLAN.md](PLAN.md), Phase 8.
 
 ## What it needs
 
