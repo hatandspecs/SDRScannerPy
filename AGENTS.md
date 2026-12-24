@@ -72,10 +72,20 @@ dropped on 2026-12-23.
   use a git clone; `drivers.report` says so when it finds them.
 - **Fedora 45's, Ubuntu 24.04's and Mint 22's librtlsdr 2.0.1 know the
   Blog V4** (`RTL-SDR Blog V4 Detected` is in the library).
-- **dsd-neo ships unpacked** (`bin/dsd-neo.AppDir` plus the wrapper
-  `appimage/dsd-neo`): an AppImage cannot mount inside another without
-  FUSE. It expects libusb, libexpat and libxcb from the system, as on any
-  desktop; a bare container lacks them and fails `--self-test` there.
+- **dsd-neo is installed from its own project's release** (since v0.2.1);
+  neither the AppImage nor the release carries it. `--install-desktop`
+  (or `--install-dsd-neo`) downloads the pinned AppImage from dsd-neo's own
+  release into `~/.local/share/sdrscannerpy/dsd-neo/` and unpacks it there
+  (`dsd_neo.install`, with the wrapper `dsd_neo.WRAPPER`): an AppImage cannot
+  mount inside another without FUSE. `dsd_neo.binary()` picks
+  `$SDRSCANNERPY_DSD_NEO`, then a clone's `bin/dsd-neo`, then the install.
+  The build also drops readline (used only by Python's
+  interactive prompt) and ships every conda package's license files in
+  `usr/share/licenses/conda/` (`tools/collect_conda_licenses.py`, which
+  fails the build on a package with no notices). dsd-neo expects libusb,
+  libexpat and libxcb from the system, as on any desktop; a bare container
+  lacks them and fails `--self-test` there. The self-test installs dsd-neo
+  into a temporary folder, so it needs network access.
 - **libstdc++:** `AppRun` preloads the system's when it is newer than the
   bundled one, for system modules built with a newer GCC; the dsd-neo
   wrapper drops the preload again.
@@ -94,10 +104,10 @@ dropped on 2026-12-23.
   small workstation, run the test files a change touches, one or two at
   a time, and never beside the running app. Tests must never reach the
   real desktop: `test_launcher.py` stubs the browser and `notify-send`.
-- **Version pins live in the fetch scripts.** `tools/fetch_dsd_neo.sh`'s
-  `VERSION` is read by the build and the release (the dsd-neo source
-  tarball attached to each release, for GPL-3.0). YAMNet's two digests
-  are pinned in `tools/fetch_yamnet.sh`.
+- **Version pins.** dsd-neo's version and both architectures' SHA-256
+  live in `sdrscannerpy/dsd_neo.py`, one per line in the exact format
+  `tools/fetch_dsd_neo.sh` parses with sed (`test_dsd_neo.py` checks it).
+  YAMNet's two digests are pinned in `tools/fetch_yamnet.sh`.
 
 ## Project identity
 

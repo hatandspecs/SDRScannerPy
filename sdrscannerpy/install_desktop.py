@@ -16,12 +16,20 @@ Writes (XDG_DATA_HOME defaults to ~/.local/share):
   ~/.local/bin/sdrscannerpy
   $XDG_DATA_HOME/applications/sdrscannerpy.desktop
   $XDG_DATA_HOME/icons/hicolor/scalable/apps/sdrscannerpy.svg
+
+From the AppImage it also downloads dsd-neo from dsd-neo's own GitHub
+release into $XDG_DATA_HOME/sdrscannerpy/dsd-neo/ (dsd_neo.py), since
+SDRScannerPy does not distribute it. A failed download leaves the rest
+installed; `--install-dsd-neo` tries again. A checkout gets dsd-neo with
+tools/fetch_dsd_neo.sh instead.
 """
 import argparse
 import os
 import shutil
 import subprocess
 import sys
+
+import dsd_neo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
@@ -83,6 +91,16 @@ def install():
     print(f"AppImage: {appimage}" if appimage else f"Python: {sys.executable}")
     if BIN not in os.environ.get("PATH", "").split(os.pathsep):
         print(f"note: {BIN} is not on PATH; the menu entry works regardless")
+    if appimage:
+        try:
+            dsd_neo.install()
+            print(dsd_neo.LICENSE_NOTE)
+        except RuntimeError as e:
+            print(f"dsd-neo: {e}")
+            print("The scanner runs without it, with digital decoding off. To try again: "
+                  f"{appimage} --install-dsd-neo")
+    elif not os.path.isfile(dsd_neo.binary()):
+        print("dsd-neo, for digital decoding: run tools/fetch_dsd_neo.sh")
 
 
 def uninstall():
@@ -90,6 +108,7 @@ def uninstall():
         if os.path.exists(p):
             os.remove(p)
             print(f"removed {p}")
+    dsd_neo.uninstall()
     refresh()
 
 

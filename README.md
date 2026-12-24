@@ -205,9 +205,10 @@ the driver, choose one of two ways to get SDRScannerPy itself:
 
 Method 1 uses an AppImage from the
 [Releases page](https://github.com/hatandspecs/SDRScannerPy/releases/latest):
-Python, the scanner, the dsd-neo decoder and the speech and music model
-in one program that runs without installing anything else. It carries
-no radio drivers. It uses the ones installed on the computer, so every
+Python, the scanner and the speech and music model in one program. It
+does not carry dsd-neo, the digital voice decoder: step 4 downloads it
+from [dsd-neo's own release](https://github.com/arancormonk/dsd-neo/releases),
+checked against a pinned checksum. It carries no radio drivers. It uses the ones installed on the computer, so every
 radio whose driver is installed and that is plugged in shows up in the
 page's Radio list.
 
@@ -290,17 +291,26 @@ source and installed under `/usr/local` works the same way.
    it found drivers for.
 
 4. **Add it to the programs menu,** with the command `sdrscannerpy` in
-   `~/.local/bin`:
+   `~/.local/bin`. This also downloads dsd-neo, the digital decoder
+   (GPL-3.0, from its own project), checks it against the pinned
+   SHA-256 and unpacks it into `~/.local/share/sdrscannerpy/dsd-neo/`:
 
    ```bash
    ~/Applications/SDRScannerPy-$(uname -m).AppImage --install-desktop
    ```
 
+   It prints `SHA-256 verified`, then `installed dsd-neo v2.14.1`, and
+   ends with where dsd-neo came from and where its license is.
+   Without network access, the scanner still runs with digital decoding
+   off; `--install-dsd-neo` tries the download again on its own.
+
 5. **Start it** from the programs menu (under Sound & Video), or with
    `sdrscannerpy` in a terminal.
 
-To update, download the new release over the old file. To remove it,
-run it once with `--uninstall-desktop`, then delete the file.
+To update, download the new release over the old file and run
+`--install-desktop` again. To remove it, run it once with
+`--uninstall-desktop`, which also removes the downloaded dsd-neo, then
+delete the file.
 
 ### Method 2: from a git clone
 
@@ -340,8 +350,8 @@ from the system.
    ```
 
 3. **The optional downloads,** once each: the speech and music model,
-   and dsd-neo, the digital decoder (a 16 MB program, GPL-3.0). Both are
-   checked against pinned checksums.
+   and dsd-neo, the digital decoder (a 16 MB program, GPL-3.0, from its
+   own project's release). Both are checked against pinned checksums.
 
    ```bash
    cd ~/git_repos/SDRScannerPy && tools/fetch_yamnet.sh

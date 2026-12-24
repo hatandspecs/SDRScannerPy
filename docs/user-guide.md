@@ -112,8 +112,10 @@ frequency.
 
   *Experimental* marks a check that works and is still being tuned
   against what it hears. Speech, Music and Other sound need their model
-  downloaded once (`tools/fetch_yamnet.sh`), and the decoder needs dsd-neo
-  (`tools/fetch_dsd_neo.sh`); until then the row says so. The model loads
+  downloaded once (`tools/fetch_yamnet.sh`; the AppImage carries it), and
+  the decoder needs dsd-neo (the AppImage's `--install-desktop` or
+  `--install-dsd-neo`; in a git clone, `tools/fetch_dsd_neo.sh`); until
+  then the row says so. The model loads
   only when one of the three is on, or recording is on.
 
   **Temporary skips** count down in radio time by default: a skip set for
@@ -881,8 +883,12 @@ entry lists its calls under `calls`, each with its path, and Heard
 plays them. `tools/review_recordings.py` puts
 every decoded call at the top of its listening page.
 
-Download dsd-neo (once, 16 MB, to `sdrscannerpy/bin/`, gitignored; the
-script checks it against the release's SHA-256 and deletes a mismatch):
+dsd-neo comes from its own project's release, never from SDRScannerPy's.
+The AppImage's `--install-desktop` downloads it, checks it against the
+pinned SHA-256 and unpacks it into `~/.local/share/sdrscannerpy/dsd-neo/`;
+`--install-dsd-neo` does that alone. In a git clone, download it once
+(16 MB, to `sdrscannerpy/bin/`, gitignored; the script deletes a
+mismatch):
 
 ```bash
 cd ~/git_repos/SDRScannerPy && tools/fetch_dsd_neo.sh

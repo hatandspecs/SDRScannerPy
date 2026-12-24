@@ -5,14 +5,17 @@ AppImage before publishing.
 
 Checks, in order: the Python packages import; SoapySDR's core loads and
 reports where it looks for drivers; the YAMNet model loads into its
-interpreter; the bundled dsd-neo runs; the scanner serves its page on
-simulated stations. Radio drivers are reported, not required: a build
-machine has none. Exits 0 when every check passes.
+interpreter; dsd-neo installs from its own release, as --install-desktop
+installs it, into a temporary folder, and runs (this one needs the
+network); the scanner serves its page on simulated stations. Radio drivers
+are reported, not required: a build machine has none. Exits 0 when every
+check passes.
 """
 import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
@@ -55,11 +58,13 @@ def yamnet():
 
 
 def dsd_neo():
-    r = subprocess.run([os.path.join(APP, "bin", "dsd-neo"), "-h"], capture_output=True,
-                       text=True, timeout=30)
-    if "Usage: dsd-neo" not in r.stdout + r.stderr:
-        raise RuntimeError(f"exit {r.returncode}: {(r.stdout + r.stderr)[-300:]}")
-    return ""
+    import dsd_neo as d
+    with tempfile.TemporaryDirectory(prefix="sdrscannerpy-self-test-") as tmp:
+        wrapper = d.install(folder=os.path.join(tmp, "dsd-neo"), out=lambda *a: None)
+        r = subprocess.run([wrapper, "-h"], capture_output=True, text=True, timeout=30)
+        if "Usage: dsd-neo" not in r.stdout + r.stderr:
+            raise RuntimeError(f"exit {r.returncode}: {(r.stdout + r.stderr)[-300:]}")
+    return f"{d.VERSION}, downloaded and checksummed"
 
 
 def page():

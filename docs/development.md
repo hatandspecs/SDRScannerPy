@@ -98,10 +98,12 @@ app sweep 0.8 s (1.34 s before). The first sweep of a run is slower,
 | `tools/radio_probe.py` | Receive-only measurement of a radio for its profile (`--radio <id>`): drops, retune settle, usable width, center spike, gain steps, steady carriers; see `docs/radios.md` |
 | `tools/gain_check.py` | Receive-only measurement: AGC against fixed IF gain for the sweep (not yet run) |
 | `tools/review_recordings.py` | Listening review of the recordings: a local page with a player, a "what it sounds like" menu and a notes box per recording, saved as typed (below) |
-| `tools/fetch_dsd_neo.sh` | Downloads dsd-neo and checks its SHA-256 |
+| `tools/fetch_dsd_neo.sh` | Downloads dsd-neo into a clone and checks its SHA-256, both pinned in `sdrscannerpy/dsd_neo.py` |
+| `sdrscannerpy/dsd_neo.py` | dsd-neo's version and checksum pins; installs it for the AppImage (`--install-desktop`, `--install-dsd-neo`) into `~/.local/share/sdrscannerpy/dsd-neo/`, and finds the one the scanner runs |
+| `tools/collect_conda_licenses.py` | Copies each conda package's license files into the AppImage, with an index |
 | `tools/build_appimage.sh` | Builds `dist/SDRScannerPy-<arch>.AppImage` from a clone (micromamba or conda, curl) |
-| `appimage/` | What only the AppImage uses: its environment (SoapySDR's core, no driver modules), `AppRun`, the dsd-neo wrapper, the desktop entry and `self_test.py` (`--self-test`) |
-| `.github/workflows/appimage.yml` | Builds and self-tests the AppImage for x86_64 and aarch64; on a `v*` tag, publishes both to a GitHub Release with the dsd-neo source and `SHA256SUMS` |
+| `appimage/` | What only the AppImage uses: its environment (SoapySDR's core, no driver modules), `AppRun`, the desktop entry and `self_test.py` (`--self-test`) |
+| `.github/workflows/appimage.yml` | Builds and self-tests the AppImage for x86_64 and aarch64; on a `v*` tag, publishes both to a GitHub Release with `SHA256SUMS` |
 | `docs/` | This guide, the user guide, how it works, the radios, the program format and its JSON Schema, and the screenshot |
 | `environment.yaml` | The Python packages the program needs |
 | `LICENSE` | GPL-3.0 |

@@ -36,6 +36,7 @@ import time
 
 import numpy as np
 
+import dsd_neo
 from demod import AUDIO_RATE
 from resample import Resampler
 
@@ -419,7 +420,9 @@ class ApiClient:
 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BINARY = os.path.join(HERE, "bin", "dsd-neo")
+# dsd-neo comes from its own release, never with SDRScannerPy (dsd_neo.py):
+# a checkout's tools/fetch_dsd_neo.sh copy, or the installed one.
+BINARY = dsd_neo.binary()
 
 
 def free_port():

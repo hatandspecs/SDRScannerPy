@@ -61,14 +61,9 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # dsd-neo is GPL-3.0 and ships inside the AppImage, so its source for
-      # the bundled version goes out beside it.
-      - name: dsd-neo source
-        run: |
-          v="$(sed -n 's/^VERSION=//p' tools/fetch_dsd_neo.sh)"
-          curl -fsSL --retry 3 -o "dist/dsd-neo-$v-source.tar.gz" \
-            "https://github.com/arancormonk/dsd-neo/archive/refs/tags/$v.tar.gz"
-
+      # The release carries the AppImages and their zsync files only.
+      # dsd-neo is not in them and not attached: installing downloads it
+      # from dsd-neo's own release (sdrscannerpy/dsd_neo.py).
       - name: Checksums
         run: cd dist && sha256sum * > SHA256SUMS
 
