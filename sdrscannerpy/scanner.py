@@ -2749,7 +2749,9 @@ class Scanner:
             # whose: the driver (host or USB) or the queue (this loop stalled).
             if self.locked:
                 self.ovf_listen += drv + que
-                print(f"radio: audio gap on {self.locked['f'] / 1e6:.4f} MHz: "
+                # Stamped in UTC, to line a gap up with Heard (its utc).
+                print(f"radio: {time.strftime('%H:%M:%SZ', time.gmtime())} audio gap on "
+                      f"{self.locked['f'] / 1e6:.4f} MHz: "
                       f"{drv} driver overflow(s), {que} queue drop(s); "
                       f"longest pause between reads {self._worst_gap * 1e3:.0f} ms",
                       flush=True)
@@ -3071,6 +3073,11 @@ class Scanner:
         if hint and not self.locked["mixed"]:
             self._go_digital(self.locked)
             self.locked["via"] = f"program: {hint}"
+        if self.paused and not manual:
+            # A stop begun with Hold on (a mixed channel turning back to
+            # analog) is held as the one before it was, or a check could
+            # release it and leave the scan paused on nothing.
+            self._hold_stop(self.locked)
 
     def _watch(self, L, raw):
         """While holding, the radio still delivers the whole window: look at
@@ -3362,8 +3369,21 @@ class Scanner:
         audio that is not four-level FSK, analog voice is back. The
         digital stop ends and an analog stop starts on the same channel.
         True if it switched."""
+        # dsd-neo still syncing is still digital: a DMR repeater sends idle
+        # frames for seconds after a call, which the four-level check (P25
+        # and Fusion's C4FM) does not know and which read as quieted FM.
+        # Taken for analog voice, they played as hash (K3ARL held, 2026-12-24).
+        if self.blocks % 2 == 0 and hasattr(self.digital, "read_codes"):
+            try:
+                self.digital.read_codes()
+            except Exception:
+                pass
+        n = getattr(self.digital, "sync_n", 0)
+        if n != L.get("sync_n", 0):
+            L.update(sync_n=n, last_sync=self.clock)
         if (L["f"] != L["home"] or self.digital.calls
                 or self.clock - L["last_voice"] < MIXED_ANALOG_S
+                or self.clock - L.get("last_sync", -1e9) < MIXED_ANALOG_S
                 or self.clock - L["dig_start"] < MIXED_ANALOG_S):
             return False
         q = L.setdefault("mix_q", Quality())
@@ -3415,8 +3435,13 @@ class Scanner:
         m = q.measure()
         L["quality"] = m
         if L["p25_only"]:
-            if m["p25"]:
+            # A held pick known to be digital also goes to dsd-neo on noise,
+            # as it would unheld: DMR and NXDN read as no FM quieting, not
+            # as P25, and would otherwise play as hash for the whole hold.
+            if m["p25"] or (L.get("hint") and m["noise"]):
                 self._go_digital(L)
+                if L.get("hint") and not m["p25"]:
+                    L["via"] = f"program: {L['hint']}"
             return False
         L.setdefault("noise_dbs", []).append(m["noise_db"])
         hinted = bool(L.get("hint"))
@@ -3622,7 +3647,8 @@ class Scanner:
 
     def _hold_stop(self, L):
         """Hold pressed on a stop: from then on it is checked as a seek's
-        stop is, not at all but for P25 with Digital on. Otherwise a check
+        stop is, not at all but for P25 with Digital on and a pick's own
+        digital mode (DMR read as noise goes to dsd-neo). Otherwise a check
         could release it and leave the scan paused on nothing (the chain
         matrix's transport run, 2026-12-23). A stop already handed to
         dsd-neo stays with it."""
@@ -3630,7 +3656,9 @@ class Scanner:
             return
         nfm = L.get("tone_det") is not None
         L["held"] = True
-        L["p25_only"] = nfm and self.digital_on
+        # P25 with Digital on, and a pick's own digital mode whatever the
+        # setting, as the stop would have unheld.
+        L["p25_only"] = nfm and (self.digital_on or bool(L.get("hint")))
         if not L["p25_only"]:
             L["q"] = None
         elif L.get("q") is None:

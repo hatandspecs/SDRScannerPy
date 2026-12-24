@@ -650,6 +650,19 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
   took the plan's band (so no digital hint). A pick's `digital` mode starts
   dsd-neo with that mode's flag (`trunk.MODE_FLAGS`); `analog` too makes it
   mixed (`_digital_or_analog`).
+- **A mixed stop turns analog only once dsd-neo stops syncing**
+  (2026-12-24). The four-level check behind "is this still digital" knows
+  P25 and Fusion's C4FM, not DMR: a DMR repeater's idle frames after a call
+  read as quieted FM, and a held DMR pick marked mixed flipped to analog
+  after every call and played the data as hash. `_digital_or_analog` now
+  also waits for `Digital.sync_n` (every `Sync:` line in dsd-neo's log,
+  read by `read_codes`) to stand still for `MIXED_ANALOG_S`. Without the
+  log (`log_codes_on` off) it falls back to voice alone.
+- **A held stop stays held across a new stop** (2026-12-24). `_lock` calls
+  `_hold_stop` when `self.paused`, so the stop the mixed switch begins is
+  checked as a held one; before, static released one with Hold on. A held
+  analog stop on a digital pick keeps the pick's hand-off (`p25_only` plus
+  noise with a `hint`), or DMR played as raw FM for the whole hold.
 - **The scan's place is `pos`, `served` and `pending` together**
   (2026-12-23). Strongest first keeps `served` (stops made in this window)
   and `pending` (the window's first-look hits still to visit); wherever
@@ -674,7 +687,10 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
   per 50 kHz block, so narrow carriers at block edges do not fake a wide
   signal; `_wide_seen` joins pieces split by the DC mask and remembers
   spans for `WIDE_KEEP_S`. The user's T-band crawl was digital TV channels
-  17 and 19, stopped on channel by channel at about 15 dB.
+  17 and 19, stopped on channel by channel at about 15 dB. Seen working on
+  the air 2026-12-24 with T-band checked: the TV channels skipped twice and
+  Heard held no stop on them (a wide skip writes no Heard entry, so check
+  Heard for its absence, not for an entry).
 - **Decoded calls shorter than `CALL_MIN_S` (0.5 s) or never louder than
   `CALL_SILENT_PCM` are deleted** (2026-12-23, `audible_call`), and a stop
   whose calls were all such is logged as no voice. Of 35 digital stops one
@@ -682,6 +698,15 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
   silent. The cost: a real call cut to under half a second at release is
   dropped too (see the dsd-neo.log entry above for how often calls are
   cut). Analog recordings get the same treatment at `classify.SILENT_PCM`.
+- **Heard's play buttons have a right-click menu** (2026-12-24): *Show in
+  folder* posts `/reveal/{id}/{n}` and *Copy file path* gets
+  `/recpath/{id}/{n}`. Both resolve the file through `recording_file`, as
+  `/rec` does, never a path from the request. `/reveal` refuses a foreign
+  `Origin`, since any open site could post to the local port. It calls the
+  freedesktop `FileManager1.ShowItems` over `dbus-send`, else `xdg-open`
+  on the folder, with `host_env()` dropping the AppImage's
+  `LD_LIBRARY_PATH` and Python variables. `tests/test_reveal.py` stubs
+  both tools, so no file manager opens during the tests.
 - **`lock_events(s, t)` runs until radio time `t`**, not for `t` more
   seconds; a second call with the same `t` does nothing.
 - **The page script can be syntax-checked with `gjs`** (no Node on this

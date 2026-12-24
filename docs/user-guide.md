@@ -45,7 +45,7 @@ frequency.
   | Button | Action |
   |---|---|
   | ▶ Play / ■ Stop | Radio on and off. The server starts with the radio off |
-  | Hold | Stop scanning and hold the frequency playing now. The signal chain's checks leave that stop alone, even one still deciding, and a check that fires leaves a note instead; P25 still goes to the decoder when the Decoder row is on. Hold off carries on scanning; with nothing stopped, Hold pauses the scan |
+  | Hold | Stop scanning and hold the frequency playing now. The signal chain's checks leave that stop alone, even one still deciding, and a check that fires leaves a note instead; P25 still goes to the decoder when the Decoder row is on, and a program pick with a digital mode still goes to it in that mode. A mixed pick still turns from digital to analog and back, and the stop that begins is held too. Hold off carries on scanning; with nothing stopped, Hold pauses the scan |
   | ◀ / ▶ | Find the next signal down or up, and hold it. The skip list and temporary skips still apply, but the signal chain's checks leave the stop alone, as they do a frequency tuned by hand; press again for the next one |
   | ◀◀ / ▶▶ | Scan continuously down or up |
   | Skip for *t* | Leave this channel and resume; it is passed over for *t*, the *Temporary skip* setting (1 minute to 2 hours) |
@@ -231,6 +231,11 @@ frequency.
   exports and imports with its end as `to_mhz`.
 - **Right-click** a row on Heard or the Skip list for *Add to program* or
   *Add to program's skips*.
+- **Right-click a play button** on Heard for *Show in folder*, which opens
+  the file manager on the recording's folder with the file selected (any
+  file manager that offers the desktop's FileManager1 service: Files,
+  Dolphin, Nemo, Caja, Thunar; otherwise the folder opens without a
+  selection), or *Copy file path*. The button briefly says what happened.
 - **Export and Import**, on both tabs. Export writes the list to a JSON
   file through the browser's save dialog (a download where the browser
   has none); Import reads one through a file picker and merges it:
@@ -668,7 +673,7 @@ pick's **digital mode** changes what happens on a digital channel:
 | Pick | On a stop |
 |---|---|
 | Digital mode set, *analog* off | Straight to dsd-neo, started for that mode alone, without the half second to two seconds the checks listen first |
-| Digital mode set, *analog* on (a System Fusion repeater in automatic mode, which carries both) | Played as analog FM. When the P25 detector (it sees System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, dsd-neo takes it in the pick's mode. When the digital voice stops and analog voice comes back, that stop ends and an analog one begins on the same channel |
+| Digital mode set, *analog* on (a System Fusion repeater in automatic mode, which carries both) | Played as analog FM. When the P25 detector (it sees System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, dsd-neo takes it in the pick's mode. When the digital voice stops, the decoder has stopped syncing (a DMR repeater sends idle frames for some seconds after a call) and analog voice comes back, that stop ends and an analog one begins on the same channel. Mark a pick mixed only when it really carries analog: a DMR-only repeater marked mixed can turn analog between calls where the decoder's log is unavailable |
 | No digital mode | As in discovery: the checks decide, dsd-neo tries every mode |
 
 A pick added from Heard takes its digital mode from the voice dsd-neo

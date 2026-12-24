@@ -206,7 +206,7 @@ alone, rather than trying every mode in turn:
 | Pick | What happens on a stop |
 |---|---|
 | `digital` set, `analog` absent or false | Handed to dsd-neo at once, without the noise, P25 or digital checks' half second to two seconds of listening first |
-| `digital` set, `analog` true | Listened to as any narrow FM channel: analog voice plays. When the P25 detector (which sees four-level FSK, so System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, it goes to dsd-neo in the pick's mode. Once dsd-neo has been silent for a second and the channel reads as FM voice for half a second, the digital stop ends and an analog stop begins on the same channel |
+| `digital` set, `analog` true | Listened to as any narrow FM channel: analog voice plays. When the P25 detector (which sees four-level FSK, so System Fusion's C4FM too), the noise squelch or the non-P25 digital check finds a digital signal, it goes to dsd-neo in the pick's mode. Once dsd-neo has decoded no voice and logged no sync for a second (a DMR repeater's idle frames after a call keep it digital) and the channel reads as FM voice for half a second, the digital stop ends and an analog stop begins on the same channel |
 | no `digital` | The signal chain as configured, dsd-neo in its automatic mode |
 
 On a digital stop for a program with codes or talkgroups, the scanner

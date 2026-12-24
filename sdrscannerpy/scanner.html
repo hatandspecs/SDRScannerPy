@@ -675,8 +675,10 @@
         <dd>Stops the scan and keeps the channel playing, through silence. Space does the same.
           Hold overrides the signal chain for the channel it is pressed on: no check releases
           it, whatever its action, even one still deciding; a check that fires leaves a note in
-          Heard instead. A P25 signal is still handed to the decoder when the Decoder row is on.
-          Hold off carries on scanning. With nothing stopped, Hold pauses the scan where it is.
+          Heard instead. A P25 signal is still handed to the decoder when the Decoder row is on,
+          and a program pick with a digital mode still goes to the decoder in that mode. On a
+          mixed pick the stop still turns from digital to analog and back, and the new stop is
+          held too. Hold off carries on scanning. With nothing stopped, Hold pauses the scan where it is.
           <span class="ex">Example: a net starts on a repeater: Hold, and the scanner stays for
           the whole net, even if the noise squelch would have passed over a weak check-in.</span></dd>
         <dt id="h-scan">&#9664;&#9664; &#9654;&#9654; Scan</dt>
@@ -865,7 +867,8 @@
         <dd>Saves each stop's audio as a WAV, with the classifier's scores, in the recordings
           folder. A recording with nothing audible in it is not kept, and its Heard entry has no
           recording. Audio that a check held back is kept, so a stop the chain released can still
-          be reviewed.</dd>
+          be reviewed. Right-click a play button on Heard to show the file in its folder, selected,
+          or to copy its path.</dd>
         <dt id="h-recdir">Recordings folder</dt>
         <dd>Where held audio and decoded digital calls are saved; created if missing.</dd>
         <dt id="h-datadir">Data folder</dt>
@@ -1517,7 +1520,35 @@ $("bands").addEventListener("contextmenu", e => {
   showCtx(e, b ? b.group : id, [[have ? "Already in the program" : "Add group to program",
                                  have ? null : () => psend("groups", {add: id})]]);
 });
+// A recording's play button: where its file is, to find it or share it.
+function recNote(btn, text) {
+  if (HPLAY && HPLAY.btn === btn) return;
+  const was = btn.dataset.label || btn.textContent;
+  btn.dataset.label = was; btn.textContent = text;
+  setTimeout(() => { if (btn.textContent === text) btn.textContent = was; delete btn.dataset.label; }, 1800);
+}
+function copyText(t) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+  const a = document.createElement("textarea");
+  a.value = t; document.body.appendChild(a); a.select();
+  const ok = document.execCommand("copy"); a.remove();
+  return ok ? Promise.resolve() : Promise.reject(new Error("copy refused"));
+}
+function recMenu(e, btn) {
+  const at = `${encodeURIComponent(btn.dataset.rec)}/${btn.dataset.n}`;
+  showCtx(e, btn.dataset.label || btn.textContent, [
+    ["Show in folder", () => fetch(`/reveal/${at}`, {method: "POST"})
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(j => recNote(btn, j.shown ? (j.shown === "selected" ? "shown" : "folder opened") : "no file manager"))
+      .catch(() => recNote(btn, "file not found"))],
+    ["Copy file path", () => fetch(`/recpath/${at}`)
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(j => copyText(j.path)).then(() => recNote(btn, "path copied"))
+      .catch(() => recNote(btn, "not copied"))]]);
+}
 for (const id of ["log", "lockouts"]) $(id).addEventListener("contextmenu", e => {
+  const rb = e.target.closest(".recs button[data-rec]");
+  if (rb) { e.preventDefault(); recMenu(e, rb); return; }
   const tr = e.target.closest("tr[data-hz]");
   if (!tr || e.target.closest("input, textarea")) return;
   e.preventDefault();
@@ -1652,7 +1683,8 @@ function status(m) {
 // The CTCSS tone heard on this channel; on a program pick with a tone,
 // the tones it stops on.
 function drawTone(m) {
-  if (!m || m.demod !== "NFM") { $("tonetext").textContent = ""; return; }
+  // A digital stop has no CTCSS to read; its own line says what it is.
+  if (!m || m.demod !== "NFM" || (m.digital && m.digital.home != null)) { $("tonetext").textContent = ""; return; }
   const t = m.tone != null ? `tone ${m.tone.toFixed(1)} Hz` : "no tone";
   const want = Array.isArray(m.want_tone) ? m.want_tone : (m.want_tone != null ? [m.want_tone] : []);
   $("tonetext").textContent = want.length
@@ -1740,7 +1772,9 @@ function heardRow(h) {
     for (const [n, label] of recs) {
       const b = document.createElement("button");
       b.textContent = label;
-      b.title = n ? "Play this decoded call (dsd-neo's recording)" : "Play the recording of this stop";
+      b.title = (n ? "Play this decoded call (dsd-neo's recording)" : "Play the recording of this stop") +
+        ". Right-click: show it in its folder, or copy its path";
+      b.dataset.rec = h.id; b.dataset.n = n; b.dataset.help = "h-rec";
       b.onclick = ev => { ev.stopPropagation(); playRec(b, h.id, n); };
       div.appendChild(b);
     }
