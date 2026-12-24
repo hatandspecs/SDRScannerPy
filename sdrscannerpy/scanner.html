@@ -1246,7 +1246,7 @@ const ACT_HELP = c => "What happens when it fires. " + (c.labels && c.labels.pla
 let CH = null;
 function buildChain(m) {
   if (CH) return;
-  CH = {acts: m.check_actions || {}, classifier: !!m.classifier, digital: !!(m.digital && m.digital.available),
+  CH = {acts: m.check_actions || {}, classifier: !!m.classifier, digital: !!(m.digital && m.digital.available), dsdHow: (m.digital && m.digital.how) || "run tools/fetch_dsd_neo.sh",
         checks: !!m.signal_checks, ctcss: m.ctcss || []};
   const rows = CHAIN.map(c => {
     if (c.head) return `<div class="chkhead">${esc(c.head)}${c.sub ? ` <span class="small">· ${esc(c.sub)}</span>` : ""}</div>`;
@@ -1260,7 +1260,7 @@ function buildChain(m) {
     const sel = acts.length && !na ? `<select title="${esc(ACT_HELP(c))}">${acts.map(a =>
       `<option value="${a}">${actLabel(c, a)}</option>`).join("")}</select>` : "<span></span>";
     const why = !na ? "" : c.sound ? " · needs the model: run tools/fetch_yamnet.sh"
-      : (c.k === "decoder" || c.k === "trunk") ? " · not installed: run tools/fetch_dsd_neo.sh" : " · not offered";
+      : (c.k === "decoder" || c.k === "trunk") ? " · not installed: " + CH.dsdHow : " · not offered";
     return `<div class="chk${na ? " na" : ""}${c.under ? " under" : ""}" data-k="${c.k}" data-help="h-chain-${c.k}" title="${esc(c.help)}">
       <div class="nm">${ctl}${c.x ? '<span class="badge" title="Works, still being tuned">experimental</span>' : ""}</div>${sel}
       <div class="when">${esc(c.when)}${c.pass ? " · Pass over: " + esc(c.pass) : ""}${why}</div>${sub}</div>`;

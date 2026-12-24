@@ -1,22 +1,28 @@
 #!/usr/bin/env bash
-# fetch_dsd_neo.sh -- download dsd-neo, the trunked-radio decoder the
-# scanner's trunking mode drives (sdrscannerpy/trunk.py).
+# fetch_dsd_neo.sh -- download dsd-neo, the digital voice decoder the
+# scanner drives (sdrscannerpy/trunk.py), into a git checkout.
 #
-# dsd-neo (https://github.com/arancormonk/dsd-neo, GPL-3.0) is a portable
-# AppImage: nothing to build. The version and each architecture's SHA-256
-# are pinned here, from the GitHub release's published asset digests; a
-# download that does not match is deleted and the script fails. Goes to
-# sdrscannerpy/bin/dsd-neo (gitignored). To update, change VERSION and both
-# digests together.
+# dsd-neo (https://github.com/arancormonk/dsd-neo, GPL-3.0-or-later) is a
+# portable AppImage: nothing to build. SDRScannerPy does not distribute
+# it; this downloads it from dsd-neo's own release. The version and each
+# architecture's SHA-256 are pinned in sdrscannerpy/dsd_neo.py (the
+# AppImage's installer uses the same pins); a download that does not
+# match is deleted and the script fails. Goes to sdrscannerpy/bin/dsd-neo
+# (gitignored).
 set -euo pipefail
-VERSION=v2.14.1
+cd "$(dirname "$0")/../sdrscannerpy"
+PINS=dsd_neo.py
+VERSION="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$PINS")"
 case "$(uname -m)" in
-    x86_64)  ARCH=x86_64;  SHA=62d6eaf0e6ba36f85c9128d74201ff5659b76a6fa1652d8ceeed6983c6375168 ;;
-    aarch64) ARCH=aarch64; SHA=e6e043f932db085a914382f512b02a443f72c5d9c58aac748810acb6244a9943 ;;
+    x86_64|aarch64) ARCH="$(uname -m)" ;;
     *) echo "no dsd-neo AppImage for $(uname -m)" >&2; exit 1 ;;
 esac
+SHA="$(sed -n "s/^    \"$ARCH\": \"\([0-9a-f]\{64\}\)\",$/\1/p" "$PINS")"
+if [ -z "$VERSION" ] || [ -z "$SHA" ]; then
+    echo "could not read the pinned version and checksum from $PINS" >&2
+    exit 1
+fi
 NAME="dsd-neo-linux-$ARCH-portable-$VERSION.AppImage"
-cd "$(dirname "$0")/../sdrscannerpy"
 mkdir -p bin
 if ! echo "$SHA  bin/dsd-neo" | sha256sum -c --status 2>/dev/null; then
     curl -fsSL --retry 3 -o bin/dsd-neo.part \

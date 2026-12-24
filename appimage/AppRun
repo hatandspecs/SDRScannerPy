@@ -2,8 +2,10 @@
 # AppRun -- the AppImage's entry point (tools/build_appimage.sh puts it at
 # the top of the AppDir).
 #
-# The AppImage carries Python, the scanner, SoapySDR's core, dsd-neo and
-# the YAMNet model. It carries no radio drivers: those belong to the
+# The AppImage carries Python, the scanner, SoapySDR's core and the
+# YAMNet model. It does not carry dsd-neo: --install-desktop (or
+# --install-dsd-neo) downloads it from dsd-neo's own release
+# (sdrscannerpy/dsd_neo.py). It carries no radio drivers: those belong to the
 # computer, installed with each radio's own software, and SoapySDR is
 # pointed at the computer's module folders below. A radio whose driver
 # and SoapySDR module are installed, and that is plugged in, shows in the
@@ -31,8 +33,8 @@ export SOAPY_SDR_PLUGIN_PATH="$dirs"
 
 # A system module is built against the system's C++ library. When that is
 # newer than the one bundled here, load the system's first, or the module
-# fails to load with "GLIBCXX_3.4.NN not found". The bundled dsd-neo
-# drops the preload again (its wrapper, bin/dsd-neo).
+# fails to load with "GLIBCXX_3.4.NN not found". dsd-neo's wrapper
+# (dsd_neo.WRAPPER) drops the preload again.
 glibcxx() {
     grep -ao 'GLIBCXX_3\.4\.[0-9]*' "$1" 2>/dev/null | sed 's/.*\.//' | sort -n | tail -n 1
 }
@@ -58,6 +60,8 @@ case "${1:-}" in
         exec "$PY" "$APP/install_desktop.py" ;;
     --uninstall-desktop)
         exec "$PY" "$APP/install_desktop.py" --uninstall ;;
+    --install-dsd-neo)
+        exec "$PY" "$APP/dsd_neo.py" install ;;
     --check)
         exec "$PY" "$APP/drivers.py" ;;
     --self-test)
@@ -72,7 +76,9 @@ SDRScannerPy $(cat "$SHARE/VERSION")
   SDRScannerPy-$ARCH.AppImage                     start the scanner in its own window
   SDRScannerPy-$ARCH.AppImage --source sim        start it on simulated stations, no radio
   SDRScannerPy-$ARCH.AppImage --install-desktop   add it to the programs menu, and the
-                                                  command sdrscannerpy to ~/.local/bin
+                                                  command sdrscannerpy to ~/.local/bin, and
+                                                  download dsd-neo from its own release
+  SDRScannerPy-$ARCH.AppImage --install-dsd-neo   download dsd-neo again, alone
   SDRScannerPy-$ARCH.AppImage --uninstall-desktop take those away again
   SDRScannerPy-$ARCH.AppImage --check             which radio drivers it found, and why
                                                   one did not load

@@ -101,6 +101,10 @@ HEARD_MAX = 5_000                 # Heard entries kept (and saved), newest first
 # 100 ms measures in a row.
 MIXED_ANALOG_S = 1.0
 MIXED_ANALOG_N = 5
+# How to get dsd-neo, as the page and the log say it: from the AppImage, its
+# own option; from a checkout, the fetch script (dsd_neo.py).
+DSD_NEO_HOW = ("run SDRScannerPy-<arch>.AppImage --install-dsd-neo, which downloads it from "
+               "dsd-neo's own release" if os.environ.get("APPIMAGE") else "run tools/fetch_dsd_neo.sh")
 PROGRAM_FILE = "program.json"     # the scanner program's working copy, beside Heard
 HEARD_ARCHIVE = "scanner_heard_archive.jsonl"   # older entries move here, never dropped
 # Off-grid discovery (activity.py). A hot spot in the activity map farther
@@ -2113,7 +2117,7 @@ class Scanner:
         if action is not None and action in CHECK_ACTIONS[name]:
             if action == "decode" and self.digital is None:
                 self.on_log(dict(type="notice", text="The digital decoder is not installed: "
-                                                     "run tools/fetch_dsd_neo.sh"))
+                                                     + DSD_NEO_HOW))
             else:
                 self.actions[name] = action
         if name in SOUND_CHECKS and on is not None:
@@ -2597,7 +2601,7 @@ class Scanner:
                     ctcss=list(CTCSS_HZ),
                     classifier=self.tap is not None,
                     program=self.program, program_run=self.program_run,
-                    digital=dict(available=self.digital is not None, on=self.digital_on),
+                    digital=dict(available=self.digital is not None, on=self.digital_on, how=DSD_NEO_HOW),
                     discover=self.discover,
                     activity=dict(self.activity.summary(),
                                   found=[dict(mhz=f / 1e6, busy=b["busy"], occupancy=b["occupancy"])

@@ -361,7 +361,7 @@ def main():
             else os.path.join(paths.recordings_dir(opt.state_dir), "digital")))
         print("signal chain: digital decoding available (dsd-neo, started on first use)")
     else:
-        print("signal chain: digital decoding unavailable: run tools/fetch_dsd_neo.sh")
+        print(f"signal chain: digital decoding unavailable: {scanner_mod.DSD_NEO_HOW}")
 
     # The radio starts off: Play on the page turns it on.
     scanner = Scanner(None, radios=radios, open_radio=open_radio, radio_id=chosen,
