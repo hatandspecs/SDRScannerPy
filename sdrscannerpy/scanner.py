@@ -462,6 +462,32 @@ def _tag_bands(entries, key, scale):
     return entries
 
 
+# dsd-neo's system names in its call records ("P25_625", "DMR_CC_1") lead
+# with the protocol; the first that matches names it.
+SYSTEM_PROTOCOLS = (("P25", "P25"), ("DMR", "DMR"), ("NXDN", "NXDN"), ("YSF", "YSF"),
+                    ("FUSION", "YSF"), ("DSTAR", "DSTAR"), ("D-STAR", "DSTAR"),
+                    ("DPMR", "dPMR"), ("M17", "M17"))
+
+
+def protocol_from_system(name):
+    """The protocol a dsd-neo system name begins with, or None."""
+    s = str(name or "").upper()
+    return next((p for k, p in SYSTEM_PROTOCOLS if s.startswith(k)), None)
+
+
+def voice_protocols(h):
+    """Fill in a digital Heard entry's voice protocol from its calls' system
+    names when dsd-neo's call records gave none, so Heard says "voice P25"
+    and not "voice digital"."""
+    d = h.get("digital")
+    if not d or not d.get("voice") or d.get("voice_protocol"):
+        return
+    found = sorted({p for c in h.get("calls") or []
+                    for p in [protocol_from_system(c.get("system"))] if p})
+    if found:
+        d["voice_protocol"] = ", ".join(found)
+
+
 def voice_type(h):
     """Whether a Heard entry carried voice, and what kind: "digital" (voice
     decoded), "encrypted" (digital calls, all encrypted), "analog" (played,
@@ -1947,32 +1973,59 @@ class Scanner:
                 return {}                   # a damaged file: start from defaults
         return {}
 
+    def _note_run(self):
+        """A line in the data folder's runs file for this Play: the time
+        (UTC), the version, the radio by model (no serial, no id) and the
+        settings, so a run's conditions are kept beside its Heard. Nothing
+        here may stop Play."""
+        if not self.data_dir:
+            return
+        try:
+            s = self._settings()
+            for k in ("radio", "data_dir", "recordings_dir"):
+                s.pop(k, None)
+            e = self._radio_entry(self.radio_id) if self.radio_id else None
+            line = dict(started=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        version=paths.version(),
+                        radio=(e or {}).get("label", ""), profile=(e or {}).get("profile", ""),
+                        settings=s)
+            os.makedirs(self.data_dir, exist_ok=True)
+            with open(os.path.join(self.data_dir, paths.RUNS_FILE), "a") as fh:
+                fh.write(json.dumps(line, sort_keys=True) + "\n")
+        except Exception as ex:  # noqa: BLE001  (a record of the run, never a reason to stop it)
+            print(f"runs: could not note this run: {type(ex).__name__}: {ex}", flush=True)
+
+    def _settings(self):
+        """The settings as they are saved, as a dict."""
+        d = dict(enabled=sorted(self.enabled), squelch=self.squelch_db, hang=self.hang_s,
+                 hold=self.hold, hold_s=self.hold_s,
+                 band_squelch=self.band_sq, noise_squelch=self.noise_sq,
+                 p25_skip=self.p25_skip, use_skips=self.use_skips, page=self.page,
+                 skip_min=self.skip_min, digital=self.digital_on,
+                 check_action=self.check_action, p25_before=self.p25_before,
+                 discover=self.discover, radio=self.radio_id,
+                 actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
+                 wide_check=self.wide_check, program_run=self.program_run, decoder=self.decoder_on,
+                 sound_checks=self.sound_on, skip_count=self.skip_count,
+                 stop_order=self.stop_order, priority=self.priority_on, preempt=self.preempt)
+        x = {}
+        if self.tap:
+            t = self.tap.state()
+            x.update(recording=t["recording"])
+        if self.experimental:
+            x.update(static_check=self.static_check, digital_check=self.buzz_check)
+        if self.rec_dir and not (self.data_dir and self.rec_dir == os.path.join(
+                self.data_dir, paths.REC_SUBDIR)):
+            d["recordings_dir"] = self.rec_dir       # chosen, not the default
+        if self.data_dir and self.data_dir != os.path.abspath(self.data_default):
+            d["data_dir"] = self.data_dir
+        if x:
+            d["experimental"] = x
+        return d
+
     def _save_settings(self):
         if self.settings_path:
-            d = dict(enabled=sorted(self.enabled), squelch=self.squelch_db, hang=self.hang_s,
-                     hold=self.hold, hold_s=self.hold_s,
-                     band_squelch=self.band_sq, noise_squelch=self.noise_sq,
-                     p25_skip=self.p25_skip, use_skips=self.use_skips, page=self.page,
-                     skip_min=self.skip_min, digital=self.digital_on,
-                     check_action=self.check_action, p25_before=self.p25_before,
-                     discover=self.discover, radio=self.radio_id,
-                     actions=self.actions, carrier_check=self.carrier_check, trunk_check=self.trunk_check,
-                     wide_check=self.wide_check, program_run=self.program_run, decoder=self.decoder_on,
-                     sound_checks=self.sound_on, skip_count=self.skip_count,
-                     stop_order=self.stop_order, priority=self.priority_on, preempt=self.preempt)
-            x = {}
-            if self.tap:
-                t = self.tap.state()
-                x.update(recording=t["recording"])
-            if self.experimental:
-                x.update(static_check=self.static_check, digital_check=self.buzz_check)
-            if self.rec_dir and not (self.data_dir and self.rec_dir == os.path.join(
-                    self.data_dir, paths.REC_SUBDIR)):
-                d["recordings_dir"] = self.rec_dir       # chosen, not the default
-            if self.data_dir and self.data_dir != os.path.abspath(self.data_default):
-                d["data_dir"] = self.data_dir
-            if x:
-                d["experimental"] = x
+            d = self._settings()
             tmp = self.settings_path + ".tmp"
             with open(tmp, "w") as fh:
                 json.dump(d, fh, indent=1)
@@ -2270,6 +2323,8 @@ class Scanner:
             on = bool(kw["on"])
             if on and isinstance(self.radio, NoRadio) and not self._open_chosen():
                 on = False
+            if on and not self.powered:
+                self._note_run()
             self.powered = on
             if not self.powered:
                 self.activity.save()
@@ -3778,6 +3833,7 @@ class Scanner:
                 for c in calls:
                     c["path"] = os.path.join(self.digital.rec_dir, c["file"])
                 log.update(calls=calls, calls_dir=self.digital.rec_dir)
+            voice_protocols(log)
             if hasattr(self.digital, "seq"):
                 self._dig_stops[self.digital.seq] = log["id"]
         if self.tap:
@@ -3831,6 +3887,7 @@ class Scanner:
                 h["why"] = h["why"].replace(", no voice decoded", ", voice decoded")
             h.setdefault("calls", []).extend(calls)
             h["calls_dir"] = self.digital.rec_dir
+            voice_protocols(h)
             vt = voice_type(h)
             if vt:
                 h["voice_type"] = vt

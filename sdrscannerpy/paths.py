@@ -11,6 +11,7 @@ folder), the server log, dsd-neo's log and the window's browser profile.
 import json
 import os
 import shutil
+import subprocess
 
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                          "sdrscannerpy")
@@ -19,6 +20,13 @@ REC_SUBDIR = "audio_recordings"
 SETTINGS_FILE = "scanner_settings.json"
 HEARD_FILE = "scanner_heard.json"
 LOCKOUT_FILE = "scanner_lockouts.json"
+# One line per Play: when, the version, the radio and the settings
+# (Scanner._note_run), so a run's conditions are on record beside its Heard.
+RUNS_FILE = "scanner_runs.jsonl"
+# The state folder's logs are kept to this size, with one older copy
+# beside each (name.1): dsd-neo's grows about 3 MB an hour of decoding, so
+# a night fits in one file.
+LOG_LIMIT = 100 << 20
 # Everything in the data folder but the recordings.
 DATA_FILES = (HEARD_FILE, "scanner_heard_archive.jsonl", LOCKOUT_FILE, "program.json",
               "activity_map.npz")
@@ -43,6 +51,36 @@ def recordings_dir(state=STATE_DIR):
     """The recordings folder: the one chosen on the page, else the data
     folder's audio_recordings/."""
     return settings(state).get("recordings_dir") or os.path.join(data_dir(state), REC_SUBDIR)
+
+
+def rotate(path, limit=LOG_LIMIT):
+    """When the log at `path` is larger than `limit` bytes, move it to
+    `path`.1, replacing an older one, so its writer starts a fresh file.
+    True when it moved it; any error leaves the log as it is."""
+    try:
+        if os.path.getsize(path) <= limit:
+            return False
+        os.replace(path, path + ".1")
+        return True
+    except OSError:
+        return False
+
+
+def version():
+    """The version running: the AppImage's VERSION file beside the
+    program, else `git describe` in a clone, else "dev"."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        with open(os.path.join(os.path.dirname(here), "VERSION")) as fh:
+            return fh.read().strip() or "dev"
+    except OSError:
+        pass
+    try:
+        r = subprocess.run(["git", "describe", "--tags", "--always", "--dirty"], cwd=here,
+                           capture_output=True, text=True, timeout=5)
+        return r.stdout.strip() or "dev"
+    except (OSError, subprocess.SubprocessError):
+        return "dev"
 
 
 def has_data(folder):

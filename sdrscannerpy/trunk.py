@@ -37,6 +37,7 @@ import time
 import numpy as np
 
 import dsd_neo
+import paths
 from demod import AUDIO_RATE
 from resample import Resampler
 
@@ -646,6 +647,11 @@ class Digital:
         if path:
             os.makedirs(self.rec_dir, exist_ok=True)
             self._journal_at = os.path.getsize(path) if os.path.exists(path) else 0
+        # dsd-neo starts afresh for every stop and the old one has ended,
+        # so this is where its log can be cut down to size: before the new
+        # one opens it, and before this stop's starting offset is taken.
+        if self.log_path:
+            paths.rotate(self.log_path)
         self._log_at = (os.path.getsize(self.log_path)
                         if self.log_path and os.path.exists(self.log_path) else 0)
         self.access = collections.Counter()

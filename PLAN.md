@@ -263,10 +263,16 @@ Confidence in what exists before more features
 6. [ ] Classifier review against recordings, every run.
 7. [ ] Recording and Heard-history integrity: every recording named by a
        Heard entry exists, and every call file is linked.
+       `tools/check_recordings.py` (2026-12-24) reports both. First run,
+       with tonight's exports: none missing, 363 recordings unnamed (from
+       a Heard cleared without export), 37 decoded calls unlinked, all
+       talkgroup 0, probably the calls too short to keep; to confirm.
 8. [x] Consistency across the documentation, including the README status
        table (reviewed 2026-12-22; repeat after each large change).
 9. [ ] Known-good configurations and reproducible test conditions saved
-       with each run.
+       with each run. Each Play now appends its version, radio and
+       settings to `scanner_runs.jsonl` (2026-12-24); still to do: name a
+       run's configuration as known good.
 
 ### Phase 8: capability roadmap (drawn up 2026-12-23)
 
@@ -365,6 +371,17 @@ features above.
 - [ ] CTCSS leaking into the audio on the high tones (Open items).
 - [ ] Recovery from a real radio fault ("Before a public release", 1).
 - [ ] **A week-long unattended run**, after the overnight runs.
+- [x] **Bounded logs** (found and built 2026-12-24, simulator-tested): `dsd-neo.log` in the state
+      folder reached 150 MB in two days and grows for as long as the
+      decoder runs, since dsd-neo writes to it directly and is started
+      once per session. `server.log` is appended to on every start and
+      never trimmed. Both need a size limit with one kept older copy.
+      dsd-neo's log is also read back for access codes (`trunk.py`, from
+      the offset where the stop began), so rotating it must keep that
+      reading correct. Built: `paths.rotate` at 100 MB in `Digital.begin`
+      (dsd-neo restarts per stop, so before the new one opens the log and
+      before the stop's offset) and 10 MB for `server.log` at launch, one
+      `.1` copy each. A single stop lasting hours still grows past it.
 
 #### 8.6 Easier to set up and support
 
@@ -1424,9 +1441,14 @@ each would have caught.
 - [ ] **Voice released as noise**: one full-quieting analog voice stop
       failed the noise squelch overnight and, with no digital sync, was
       released. Check its noise reading against the threshold.
-- [ ] **Voice mode from the call's system name** when dsd-neo's call
+- [x] **Voice mode from the call's system name** when dsd-neo's call
       record lacks a protocol, so Heard says "voice P25" rather than
-      "voice digital" (51 of 63 digital-voice stops overnight).
+      "voice digital" (51 of 63 digital-voice stops overnight). Built
+      2026-12-24 (`scanner.voice_protocols`): the protocol is read from
+      the calls' system names (`P25_...`, `DMR_...`). Without it the label
+      fell back to every protocol synced on the stop, false syncs
+      included ("voice P25, dPMR"); on 2026-12-24's Heard it names 55 of
+      58 such stops. New stops only; saved entries keep their labels.
 - [ ] **Receiver time on control channels**: tonight 62% of the run went
       to trunked control channels that gave no voice. **Built 2026-12-22,
       simulator-tested: the trunked control channel check** (under the Decoder in the

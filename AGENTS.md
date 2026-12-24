@@ -40,7 +40,13 @@ example; this repository is only the scanner.
   user's requirement: recordings default there). The state folder,
   `~/.local/state/sdrscannerpy/` (`$XDG_STATE_HOME`, `--state-dir`):
   `scanner_settings.json`, `server.log`, `dsd-neo.log`,
-  `browser-profile/`. The first start after the split copied the old
+  `browser-profile/`. `scanner_runs.jsonl` in the data folder has one line
+  per Play (`Scanner._note_run`: version, radio label, settings without
+  the radio id or folders): the conditions of a run, for comparing runs.
+  The logs rotate at `paths.LOG_LIMIT` (dsd-neo's, in `Digital.begin`,
+  since dsd-neo restarts per stop) and 10 MB (`server.log`, at launch).
+  A stop that runs for hours, a followed trunked system, can still pass the
+  limit until it ends. The first start after the split copied the old
   files from the state folder (`paths.migrate`; originals left), and old
   recordings stayed in the state folder's `recordings/`. Tools read the
   data folder through `paths.data_dir()`. A test that starts a real
@@ -167,6 +173,7 @@ something is needed.
 | `sdrscannerpy/activity.py`, `tools/activity_report.py` | The activity map (2026-12-22): every look's whole window in 2.5 kHz cells, sweep looks and, since 2026-12-23, the hold's watch twice a second (`Scanner._watch`, the held channel left out so it does not read busier than it is), kept in `activity_map.npz` beside Heard; off-grid hot spots become found channels (`Scanner._update_found`, band id `found`). Hot spots are read every 30 s of wall time, so tests set `scanner.FOUND_EVERY_S` to 0 |
 | `sdrscannerpy/program.py`, `docs/program-format.md`, `docs/program.schema.json` | Scanner programs (2026-12-22): format `sdrscannerpy-program` v1, one working copy `program.json` beside Heard, the Program tab, right-click on Heard and Skip list rows. `Scanner._build_chan()` is the one place the scan plan is built (program picks and groups while `program_run`, else checked groups plus found channels); route any new plan source through it. Change the spec, the schema and `validate()` together; `test_program.py` reads the schema |
 | `sdrscannerpy/audiofeat.py` | The experimental static and non-P25 digital checks: spectral flatness and level spread over 2 s, no model. Thresholds fitted to 18 ear-checked recordings; the simulator's NXDN does not resemble real NXDN audio, so its scanner tests force the verdict |
+| `tools/check_recordings.py` | Heard against the recordings, before trusting a run's files: missing, unnamed, unlinked calls, and the pre-2026-12-22 state folder's leftovers. `--also` takes exported Heard files, since Clear drops entries but not their recordings |
 | `tools/review_recordings.py` | Listening review of a run's recordings: a local page to play each one and note what it is (`docs/development.md`, "Reviewing recordings by ear"). Use it before trusting a classifier or a static rule |
 | `sdrplay-rspduo-fedora` (sibling repository) | Installing the SDRplay API, the SoapySDRPlay3 driver module and the conda env `sdrplay_rspduo`, which every command here runs in |
 
@@ -730,6 +737,20 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
 - **The page script can be syntax-checked with `gjs`** (no Node on this
   machine): extract the `<script>` body to a file and run
   `gjs -c "const GLib = imports.gi.GLib; new Function(new TextDecoder().decode(GLib.file_get_contents('page.js')[1]))"`.
+- **The workstation runs the release AppImage, not this clone**
+  (since 2026-12-24, v0.2.2): `~/.local/bin/sdrscannerpy` execs
+  `~/Applications/SDRScannerPy-x86_64.AppImage`, and dsd-neo is the one
+  `--install-desktop` put in `~/.local/share/sdrscannerpy/dsd-neo/`. Code
+  on a branch reaches the air only through the clone's launcher
+  (`~/.conda/envs/sdrplay_rspduo/bin/python sdrscannerpy/launcher.py`),
+  with the AppImage's scanner closed first: one radio, one scanner. To
+  update the AppImage: close the scanner, download over the file, check it
+  against the release's `SHA256SUMS`, run `--install-desktop`. Never
+  download over the file while it runs.
+- **Test a release the way a user installs it**, before saying it works:
+  the README's Method 1 against a scratch `HOME`, downloading from
+  `releases/latest`. CI's self-test passed on v0.2.1 while every user's
+  dsd-neo download failed; a scratch-home install found it in a minute.
 - **Live runs: give the server its own `--state-dir` and `--data-dir`**
   (as `~/sdrscannerpy-livetest-2026-12-22/`) and drive it over its
   WebSocket; a client must skip binary frames (audio). Results there.

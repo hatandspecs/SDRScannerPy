@@ -462,14 +462,30 @@ changes the default the page starts from.
 The **state folder**, `~/.local/state/sdrscannerpy/` (or
 `$XDG_STATE_HOME/sdrscannerpy/`; `--state-dir` puts it elsewhere), holds
 the settings, which name the data folder, plus `server.log`, `dsd-neo.log`
-and the desktop window's browser profile.
+and the desktop window's browser profile. The two logs are kept to size:
+`dsd-neo.log` past 100 MB and `server.log` past 10 MB are moved to
+`dsd-neo.log.1` and `server.log.1`, replacing older copies, when dsd-neo
+next starts for a stop and when the scanner next starts. A night's
+decoding fits in one file.
 
 Before 2026-12-22 everything was kept in the state folder. The first start
 after the update copies Heard, the skip list, the program and the activity
 map from there into the data folder, if the data folder holds none of
 them, and leaves the originals in place. Old recordings stay where they
 were and still play from Heard, which keeps each one's full path; new ones
-go to `audio_recordings/`.
+go to `audio_recordings/`. `tools/check_recordings.py` (below) reports
+how much is left there and whether anything in Heard still names it.
+
+**Checking Heard against the recordings.** `tools/check_recordings.py`
+reads Heard, its archive and the recordings folder and reports recordings
+Heard names that are missing, recordings no Heard entry names, and decoded
+calls dsd-neo saved that no entry lists. It changes nothing. Heard saved
+with Export before a Clear still names its recordings: pass those files
+with `--also`.
+
+```bash
+cd ~/git_repos/SDRScannerPy && python3 tools/check_recordings.py --also ~/sdrscannerpy/scanner-heard-*.json
+```
 
 | File | Folder | Holds | Default |
 |---|---|---|---|
@@ -479,6 +495,7 @@ go to `audio_recordings/`.
 | `scanner_heard.json` | data | The Heard list, with notes: the newest 5,000 stops | Empty |
 | `activity_map.npz` | data | The activity map: for every 2.5 kHz of spectrum the sweep has seen, how often it was busy, its strongest level and when it was last heard. Read with `tools/activity_report.py` | Absent until the first sweep; saved every minute and at power off |
 | `scanner_heard_archive.jsonl` | data | Every older stop, moved here when Heard passes 5,000 rather than dropped: one JSON entry per line, oldest first, the same fields as Heard. A long run loses no observation | Absent until Heard first fills |
+| `scanner_runs.jsonl` | data | One line per press of Play: the time (UTC), the version, the radio by model and the settings, so each run's conditions are on record beside its Heard. No serial number and no folder paths | Absent until the first Play |
 
 | `audio_recordings/` | data | Recordings of held audio, with `index.csv`, and decoded digital calls in `digital/` | Created when first needed |
 
