@@ -20,6 +20,7 @@ the same evening, after the merges and the reorganization.
 | Scanner features | Priority channels, tone squelch, replay last transmission, activity strip; possibly several channels at once |
 | Trunking | Through a mainstream existing project, not built here |
 | Other radios | RTL-SDR first, on a borrowed unit, as the test of radio independence; a near-term priority since 2026-12-21. KiwiSDR is out of scope |
+| Capability roadmap (2026-12-23) | Phase 8: scan and listen at once on two receivers, a raw-signal path for simulcast, trunking proven on the air, the expected scanner features, reliability, easier setup. Every item adds an option; one receiver and today's behavior stay the default |
 
 ## Findings behind the decisions
 
@@ -265,6 +266,119 @@ Confidence in what exists before more features
        table (reviewed 2026-12-22; repeat after each large change).
 9. [ ] Known-good configurations and reproducible test conditions saved
        with each run.
+
+### Phase 8: capability roadmap (drawn up 2026-12-23)
+
+From a survey of what scanner users expect and what a second receiver
+makes possible. Every item adds an option; none replaces how the scanner
+works today. One receiver, the sweep and the signal chain stay the
+default, and each addition is a setting or a mode beside them. The
+author's working notes are in the private lab notebook.
+
+**The first experiment.** Scout and listener (8.1) on an RSPduo and one
+RTL-SDR, then dsd-neo driving the RTL-SDR itself (8.2). One build tests
+continuous scanning, trunk following and the raw-signal path together.
+Two figures judge it, here and in every later item: **the share of
+transmissions caught** and **the time from a transmission starting to
+its first audio**.
+
+#### 8.1 Scan and listen at the same time
+
+The design is under "Speculative: two tuners, scout and listener" below:
+a scout that sweeps and never holds, a listener that plays, records and
+follows calls, and a ranked candidate queue between them.
+
+- [ ] **Two radios first, the RSPduo and an RTL-SDR.** The RSPduo keeps
+      its full 8 MS/s single-tuner sweep as the scout; the RTL-SDR
+      listens. Dual-tuner mode on the RSPduo alone (about 2 MHz per tuner,
+      still to confirm against the API and SoapySDRPlay3) comes after.
+- [ ] **A two-receiver model in the simulator**, so the scheduling and the
+      queue are tested without a radio.
+- [ ] **Processor budget.** Listening costs about 22 ms per 50 ms block,
+      44% of one core per channel. Each extra listening channel probably
+      needs its own process; measure before deciding.
+- [ ] **Estimate before building**: replay Heard logs, with their start
+      times and durations, through a model of one and two receivers and
+      count what each would have caught.
+
+#### 8.2 A raw-signal path for simulcast
+
+Some large systems transmit the same signal from several sites on one
+frequency at once. A receiver within range of two sites hears both,
+slightly offset in time, and a digital decoder working from FM
+discriminator output can garble or drop the audio even at full signal
+strength. The scanner hands dsd-neo the discriminator output today
+(Phase 5), which discards amplitude; simulcast-tolerant demodulation
+needs the raw I/Q, and P25 Phase 2 uses a related modulation. This
+matters only where simulcast systems are on the air, so it is an
+option, not a change to the default path.
+
+- [ ] **dsd-neo drives the listener radio itself** (`-i soapy`, Phase 5),
+      as a mode beside the PCM path.
+- [ ] Confirm dsd-neo's simulcast-tolerant demodulation (CQPSK, for
+      linear simulcast modulation) and how it is selected.
+- [ ] **Compare the two paths on the same transmissions**, counting
+      decode errors and calls lost, on a system known to be simulcast.
+- [ ] P25 Phase 2 voice through the raw-signal path.
+
+#### 8.3 Trunking proven on the air
+
+Extends "Before a public release", items 4 and 5.
+
+- [ ] P25 calls followed across many days and more than one system.
+- [ ] DMR trunk following that decodes grants and voice.
+- [ ] P25 Phase 2 voice on the air.
+- [ ] **Published figures** for each: calls caught, calls missed, and
+      time to first audio.
+
+#### 8.4 Scanner features users expect
+
+In this order. Each is a feature to have, beside discovery.
+
+1. [ ] **Instant replay**: the last transmissions' audio, a Replay button
+       and key (Phase 4).
+2. [ ] **DCS** detection and squelch, per pick (Phase 4).
+3. [ ] **Talkgroup priority and names**: a talkgroup marked priority
+       takes over as a priority pick does; names shown in the Now panel
+       and Heard.
+4. [ ] **Weather alerts**: NOAA Weather Radio's SAME header and 1050 Hz
+       alert tone, decoded, with an alert that sounds whatever is
+       playing.
+5. [ ] **Fire tone-out**: two-tone sequential paging, detected and
+       logged, with an optional alert per tone pair.
+6. [ ] **CHIRP CSV import and export**, for picks (Phase 6).
+
+- [ ] **Optional name import.** The operator's own channel and talkgroup
+      names, loaded from a file, label what is heard. Observation stays
+      the source of what is scanned (Decisions, "Identity"); names only
+      annotate it.
+
+#### 8.5 Reliability
+
+Each is already an open item; listed here so they are done alongside the
+features above.
+
+- [ ] Audio gaps under load (Live runs, 2026-12-22).
+- [ ] A steady AM signal holding "Until the signal stops" (Live runs,
+      2026-12-22).
+- [ ] CTCSS leaking into the audio on the high tones (Open items).
+- [ ] Recovery from a real radio fault ("Before a public release", 1).
+- [ ] **A week-long unattended run**, after the overnight runs.
+
+#### 8.6 Easier to set up and support
+
+- [ ] **A setup wizard** on first start: the radio, the antenna's bands,
+      and a preset.
+- [ ] **Presets** that set the scan mode, stop order, hold and signal
+      chain together: **Survey** (wide, quick stops, the chain passing
+      over the most), **Balanced** (today's defaults), **Investigate**
+      (long holds, every check set to Play and classify).
+- [ ] **A ready-made Raspberry Pi 5 image** with the scanner, the drivers
+      and the desktop entry.
+- [ ] **Test reports for more radios** (Phase 3).
+- [ ] **A route for outside contributors**: issue templates, a test
+      report form, and a decision on contributions beyond prior
+      arrangement (`CONTRIBUTING.md`).
 
 ### Phase 7: the program as a memory bank (designed 2026-12-23)
 
@@ -732,8 +846,10 @@ after a retune, usable width, DC spike width, a tuner gain, overflows at
 
 ### Phase 4: scanner features
 
-- [ ] Priority channel(s): checked every couple of seconds during a scan
-      and a hold; a priority hit takes over.
+- [x] Priority channel(s): checked every couple of seconds during a scan
+      and a hold; a priority hit takes over. Built on `priority-scanning`
+      (2026-12-23): program picks ticked Priority, *Discovery + priority*,
+      takeover at the next pause or at once; on the air the same evening.
 - [x] Tone squelch, CTCSS per frequency: merged (375b03c), tried on the
       radio and by the author. Heard and the readout keep the tone read
       most often.
@@ -1087,7 +1203,10 @@ top two classes Noise and White noise at about 0.5 to 0.8 each, voice
 
 ### Speculative: two tuners, scout and listener
 
-Not planned work. A direction worth measuring before deciding.
+The design behind Phase 8.1, planned since 2026-12-23 as an option beside
+the one-receiver scanner, starting with two radios (the RSPduo and an
+RTL-SDR) rather than the RSPduo's two tuners. The costs and unknowns
+below are still to verify before any code.
 
 **The problem it addresses.** The scanner is blind while it holds. One
 tuner does everything: sweep, lock, run the checks, play. At a 30 s hold,
