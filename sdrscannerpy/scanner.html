@@ -1534,17 +1534,20 @@ function copyText(t) {
   const ok = document.execCommand("copy"); a.remove();
   return ok ? Promise.resolve() : Promise.reject(new Error("copy refused"));
 }
+// A failed request: the recording is gone, or the server predates the route.
+const recFail = r => (r.headers.get("Content-Type") || "").startsWith("application/json")
+  ? "file not found" : "restart the scanner";
 function recMenu(e, btn) {
   const at = `${encodeURIComponent(btn.dataset.rec)}/${btn.dataset.n}`;
   showCtx(e, btn.dataset.label || btn.textContent, [
     ["Show in folder", () => fetch(`/reveal/${at}`, {method: "POST"})
-      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(r => r.ok ? r.json() : Promise.reject(recFail(r)))
       .then(j => recNote(btn, j.shown ? (j.shown === "selected" ? "shown" : "folder opened") : "no file manager"))
-      .catch(() => recNote(btn, "file not found"))],
+      .catch(x => recNote(btn, typeof x === "string" ? x : "not shown"))],
     ["Copy file path", () => fetch(`/recpath/${at}`)
-      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(r => r.ok ? r.json() : Promise.reject(recFail(r)))
       .then(j => copyText(j.path)).then(() => recNote(btn, "path copied"))
-      .catch(() => recNote(btn, "not copied"))]]);
+      .catch(x => recNote(btn, typeof x === "string" ? x : "not copied"))]]);
 }
 for (const id of ["log", "lockouts"]) $(id).addEventListener("contextmenu", e => {
   const rb = e.target.closest(".recs button[data-rec]");

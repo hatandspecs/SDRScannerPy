@@ -64,8 +64,9 @@ def test_only_files_heard_names_and_only_from_this_page(monkeypatch, tmp_path):
     monkeypatch.setattr(srv, "show_in_folder", lambda p: "selected")
     r = asyncio.run(srv.recording_path(request("GET", "/recpath/a1/0", f)))
     assert r.status == 200 and b'"path"' in r.body
-    with pytest.raises(web.HTTPNotFound):
+    with pytest.raises(web.HTTPNotFound) as gone:
         asyncio.run(srv.recording_path(request("GET", "/recpath/zz/0", f)))
+    assert gone.value.content_type == "application/json"      # not the plain route-missing 404
     with pytest.raises(web.HTTPForbidden):
         asyncio.run(srv.reveal(request("POST", "/reveal/a1/0", f, origin="https://example.com")))
     r = asyncio.run(srv.reveal(request("POST", "/reveal/a1/0", f, origin="http://127.0.0.1:8074")))

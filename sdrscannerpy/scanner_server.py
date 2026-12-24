@@ -178,13 +178,16 @@ def show_in_folder(path):
 def _rec_path(request):
     """The file a Heard entry names for its recording n, or 404: never a
     path from the request."""
+    # Said in the body, so the page can tell a missing file from a server
+    # started before these routes existed (a plain 404).
+    gone = web.HTTPNotFound(text='{"error": "no such recording"}', content_type="application/json")
     try:
         n = int(request.match_info["n"])
     except ValueError:
-        raise web.HTTPNotFound()
+        raise gone
     path = request.app["scanner"].recording_file(request.match_info["id"], n)
     if not path:
-        raise web.HTTPNotFound()
+        raise gone
     return os.path.abspath(path)
 
 
