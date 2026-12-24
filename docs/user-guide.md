@@ -875,11 +875,11 @@ The hold rules stay in charge. A digital channel counts as active while
 decoded voice is arriving or dsd-neo reports a call in progress, and for
 its first 3 s while dsd-neo locks on.
 Once dsd-neo names a P25 control channel and no voice has come, that
-grace is 30 s, long enough for a call to be granted and followed; after
-it a control channel with no call in progress counts as quiet. DMR
-control channels keep the 3 s grace: in two hours on 2026-12-21 dsd-neo
-decoded no call grant from four of them, and 30 s each visit cost 69
-minutes.
+grace is 10 s, long enough for most grants: overnight on 2026-12-23/24,
+8 of the 11 stops that saw a voice grant saw it within 10 s. After it a
+control channel with no call in progress counts as quiet. DMR control
+channels keep the 3 s grace: in two hours on 2026-12-21 dsd-neo decoded
+no call grant from four of them, and 30 s each visit cost 69 minutes.
 
 | When a signal is found | A digital stop |
 |---|---|
@@ -889,7 +889,26 @@ minutes.
 
 On leaving, the channel is passed over like a timed hold's, so the
 others get a look; one that gave no voice at all is passed over for a
-minute.
+minute. Two kinds of stop that overnight runs showed give no voice are
+left longer:
+
+- **A DMR control channel with no voice** is passed over for 30 minutes.
+  DMR grant following does not decode grants yet, and four such channels
+  took 145 minutes in 1,034 stops overnight for three short calls.
+- **A stop whose only digital syncs are NXDN and dPMR together**, with no
+  voice after 4 s, is released as a likely false sync and passed over for
+  10 minutes. In 501 such stops overnight none carried voice. NXDN or
+  dPMR alone, or either beside P25 or DMR, is held as usual.
+
+Neither applies to a frequency tuned by hand, a program or priority pick,
+a seek, or a stop held with Hold.
+
+**An encrypted call moves the stop on at once.** When every call dsd-neo
+reports in progress is encrypted and nothing clear has played on the
+stop, the scanner moves on as soon as it knows, since nothing on it can be
+heard. Heard still records the stop as encrypted, with its system and
+talkgroup. A stop that has already played clear voice stays through an
+encrypted call; a frequency tuned by hand, a seek and Hold stay too.
 
 The scanner keeps the radio. dsd-neo receives the channel's FM
 discriminator over TCP and asks for retunes over the rigctl protocol, on

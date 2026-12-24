@@ -386,6 +386,17 @@ features above.
       (115 ms) do not account for it. Each gap line now names the
       slowest timed parts of the worst pause and the time unaccounted
       (2026-12-24, `long-runs`); the next run should say where it goes.
+- [ ] **Holds that give no voice** (built 2026-12-24 on `hold-policy`,
+      simulator-tested; to judge on the air). From the 2026-12-23/24
+      overnight run: the P25 control-channel grace cut from 30 s to 10 s
+      (8 of 11 grants came in the first 10 s), DMR control channels with
+      no voice passed over for 30 minutes (3 short calls in 1,034 stops),
+      and NXDN with dPMR alone, no voice by 4 s, released as a likely
+      false sync (none of 501 such stops carried voice). Judge by the
+      share of a scheduled repeater ID caught (9 of 22 before) and by
+      followed P25 calls with voice (7 before). Also: a stop whose calls
+      are all encrypted, with nothing clear played, moves on at once (21
+      such stops held 9 to 68 s each that night).
 - [x] **Other sound released voice** (found 2026-12-24 from a listening
       review, fixed on `long-runs`): set to Pass over, it ended 51 of a
       night's 75 analog voice stops after a median of about 5 s, each

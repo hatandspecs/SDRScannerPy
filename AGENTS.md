@@ -587,6 +587,19 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
   the page labels "play" as *Follow its calls*. A saved settings file
   with no trunk action gets "pass", not the old global check action:
   the check exists because following cost 292 of 609 minutes overnight.
+- **Holds that give no voice (2026-12-24, `hold-policy`).** The P25
+  control-channel grace is 10 s (`DIGITAL_CC_GRACE_S`, was 30); a DMR
+  control channel with no voice is skipped `DMR_CC_SKIP_S` (30 min) in
+  `_release`; NXDN with dPMR alone and no voice by `COSYNC_WAIT_S` is
+  released by `_cosync_check` and skipped `COSYNC_SKIP_S`. All three
+  exclude manual, program, priority, seek and Hold. The evidence is one
+  night (lab notebook, overnight run 2026-12-23/24); judge them by the
+  share of a scheduled ID caught (`tools/check_ids.py`) against that
+  night's 9 of 22, and by followed P25 calls with voice (7 that night).
+  When DMR grant following works, `DMR_CC_SKIP_S` should go.
+  `_encrypted_check` releases a stop whose calls in progress are all
+  encrypted and that has played nothing clear; it runs after the system
+  record is read, or Heard loses "trunked" for a followed call.
 - **Commands are queued until the next `step()`.** A test that sends
   `s.command(...)` and asserts before stepping sees the old state.
 - **Tuning with the radio stopped turns it on**, as Play does; before
@@ -739,6 +752,18 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
 - **The page script can be syntax-checked with `gjs`** (no Node on this
   machine): extract the `<script>` body to a file and run
   `gjs -c "const GLib = imports.gi.GLib; new Function(new TextDecoder().decode(GLib.file_get_contents('page.js')[1]))"`.
+- **A second branch on the air goes in a git worktree** (2026-12-24:
+  `../SDRScannerPy-hold-policy`), never a branch switch in the clone a
+  scanner is running from. A worktree lacks the gitignored
+  `sdrscannerpy/models/` (YAMNet) and `sdrscannerpy/bin/dsd-neo`: copy
+  both from the clone, or the run differs. `dsd_neo.binary()` takes the
+  checkout's `bin/dsd-neo` before the installed copy, so a clone and the
+  AppImage can run different dsd-neo files; on 2026-12-24 both were the
+  pinned v2.14.1, by checksum.
+- **Launched from a terminal, the launcher prints there**, not to
+  `server.log` (it writes the log only with no tty). For a run whose gap
+  lines matter, start it detached:
+  `setsid python sdrscannerpy/launcher.py </dev/null >/dev/null 2>&1 &`.
 - **The workstation runs the release AppImage, not this clone**
   (since 2026-12-24, v0.2.2): `~/.local/bin/sdrscannerpy` execs
   `~/Applications/SDRScannerPy-x86_64.AppImage`, and dsd-neo is the one

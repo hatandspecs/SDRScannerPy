@@ -174,8 +174,25 @@ DIGITAL_PROBE_DB = 20.0
 # grant within a few seconds of starting (dsd-neo.log, 2026-12-21). P25
 # only: in two hours on 2026-12-21 dsd-neo decoded no call grant from four
 # DMR control channels (Connect Plus, Capacity Max), and the long grace
-# cost 69 minutes there.
-DIGITAL_CC_GRACE_S = 30.0
+# cost 69 minutes there. 10 s, not 30, since 2026-12-24: of 251 stops on
+# a P25 control channel overnight, 11 saw a group voice grant, 8 of them
+# in the first 10 s; the 30 s grace held that channel 158 of 567 minutes.
+DIGITAL_CC_GRACE_S = 10.0
+# A DMR control channel that gave no voice is left this long, not
+# DIGITAL_IDLE_SKIP_S: DMR grant following does not decode grants yet
+# (PLAN 8.3), and overnight on 2026-12-23/24 four DMR control channels
+# took 145 minutes in 1,034 stops for 3 short calls and no follows,
+# coming back every 70 s. Every miss of a scheduled repeater ID that night
+# fell during holds like these.
+DMR_CC_SKIP_S = 1800.0
+# Only NXDN and dPMR synced together, nothing else, and no voice after
+# COSYNC_WAIT_S: released as a likely false sync and left COSYNC_SKIP_S.
+# 501 stops whose syncs were only NXDN and dPMR gave no voice overnight on
+# 2026-12-23/24, 58 minutes of them with both; stops where they came beside
+# P25 or DMR did carry voice, so only the pair alone counts.
+COSYNC = frozenset(("NXDN", "dPMR"))
+COSYNC_WAIT_S = 4.0
+COSYNC_SKIP_S = 600.0
 DIGITAL_VOICE_S = 0.5             # open this long after the last decoded voice
 # A digital stop also counts as open while dsd-neo's API reports a call in
 # progress: its decoded audio can pause longer than DIGITAL_VOICE_S plus
@@ -1438,6 +1455,34 @@ class Scanner:
         # static 8 times on one stop).
         if text.split(" (")[0] not in (x.split(" (")[0] for x in n):
             n.append(text)
+
+    def _encrypted_check(self, L):
+        """Move on from a stop whose calls in progress are all encrypted and
+        that has played nothing clear: nothing on it can be heard. Its Heard
+        entry still says encrypted, with the system and talkgroup. Not on a
+        frequency tuned by hand, a seek or Hold. True if released. Overnight
+        on 2026-12-23/24, 21 such stops held 9 to 68 s each, 12 of them
+        trunked calls followed to encrypted talkgroups."""
+        calls = self.digital.calls
+        if (not calls or not all(c.get("encrypted") for c in calls) or L["clear"]
+                or L["voiced"] or L["manual"] or L.get("seek") or self.paused):
+            return False
+        self._release("encrypted, not decoded: moved on")
+        return True
+
+    def _cosync_check(self, L):
+        """Release a digital stop whose only syncs are NXDN and dPMR together
+        and no voice came by COSYNC_WAIT_S: a likely false sync (COSYNC).
+        Not on a frequency tuned by hand, a program pick, a seek or Hold.
+        True if released."""
+        if (set(L["protos"]) != COSYNC or L["voiced"] or self.digital.calls
+                or L["manual"] or L.get("seek") or L.get("prog") or L.get("hint")
+                or L.get("priority") or self.paused or self.clock - L["dig_start"] < COSYNC_WAIT_S):
+            return False
+        why = "NXDN with dPMR only, no voice: likely a false sync"
+        self._skip_freq(L.get("home", L["f"]), COSYNC_SKIP_S, why)
+        self._release(why)
+        return True
 
     def _trunk_check(self, L):
         """The trunking check, once dsd-neo has reported a control channel:
@@ -3302,6 +3347,10 @@ class Scanner:
                 return True
             if sysrec.get("cc_freq_hz"):
                 L["cc"] = int(sysrec["cc_freq_hz"])
+            if self._cosync_check(L):
+                return True
+            if self._encrypted_check(L):           # after the system record: Heard names it
+                return True
             if L.get("prog") and self._program_digital(L):
                 return True
             if self._trunk_check(L):
@@ -3797,6 +3846,11 @@ class Scanner:
             wait = (max(self.hold_s, 2 * (self.last_sweep_s or 0.5)) if L["voiced"]
                     else DIGITAL_IDLE_SKIP_S)
             why_skip = "digital stop over" + ("" if L["voiced"] else ", no voice decoded")
+            if (L["cc"] and not L["voiced"] and not L["followed"] and "DMR" in L["protos"]
+                    and not any(p.startswith("P25") for p in L["protos"])
+                    and not (L["manual"] or L.get("prog") or L.get("hint") or L.get("priority"))):
+                wait = DMR_CC_SKIP_S
+                why_skip = "DMR control channel, no voice: its grants are not followed yet"
             if L.get("probe_n"):
                 if L["protos"]:
                     self.strikes.pop((home, "noise"), None)   # digital, not noise
