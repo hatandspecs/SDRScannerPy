@@ -306,7 +306,14 @@ follows calls, and a ranked candidate queue between them.
       needs its own process; measure before deciding.
 - [ ] **Estimate before building**: replay Heard logs, with their start
       times and durations, through a model of one and two receivers and
-      count what each would have caught.
+      count what each would have caught. First estimate, from the
+      2026-12-23/24 overnight run: one receiver was held on a stop 82% of
+      the time and free in time for 35% of 2 s transmissions; a listener
+      held only by voice stops would be free for 93%. Releasing the
+      trunked control channels alone, on one receiver, gives up to 76%.
+      A scheduled repeater identifier measured the same thing directly:
+      9 of 22 caught whole, every miss during a hold that gave no voice
+      (`tools/check_ids.py`). To repeat on more nights before building.
 
 #### 8.2 A raw-signal path for simulcast
 
@@ -336,7 +343,10 @@ Extends "Before a public release", items 4 and 5.
 - [ ] DMR trunk following that decodes grants and voice.
 - [ ] P25 Phase 2 voice on the air.
 - [ ] **Published figures** for each: calls caught, calls missed, and
-      time to first audio.
+      time to first audio. Heard records the parts since 2026-12-24
+      (`sweep_s`, `admitted_s`, `first_voice_s`, P25 header or late
+      entry); the scanner joined 59% of P25 transmissions late on the night
+      before they were added, counted from dsd-neo's log.
 
 #### 8.4 Scanner features users expect
 
@@ -356,7 +366,10 @@ In this order. Each is a feature to have, beside discovery.
 6. [ ] **CHIRP CSV import and export**, for picks (Phase 6).
 
 - [ ] **Optional name import.** The operator's own channel and talkgroup
-      names, loaded from a file, label what is heard. Observation stays
+      names, loaded from a file, label what is heard. The same import can
+      name DMR callers: every DMR call already carries the caller's radio
+      ID, and amateur IDs map to callsigns through the public RadioID
+      list, loaded from the operator's own copy. Observation stays
       the source of what is scanned (Decisions, "Identity"); names only
       annotate it.
 
@@ -365,7 +378,20 @@ In this order. Each is a feature to have, beside discovery.
 Each is already an open item; listed here so they are done alongside the
 features above.
 
-- [ ] Audio gaps under load (Live runs, 2026-12-22).
+- [ ] Audio gaps under load (Live runs, 2026-12-22). On 2026-12-23/24
+      the gaps changed after a restart: none for 2 h 15 min, then fewer
+      per hour but about six times longer (median longest pause 669 ms
+      against 100 ms), nearly all queue drops, mostly on short
+      noise-squelch stops. Saving Heard (40 ms) and the activity map
+      (115 ms) do not account for it. Each gap line now names the
+      slowest timed parts of the worst pause and the time unaccounted
+      (2026-12-24, `long-runs`); the next run should say where it goes.
+- [x] **Other sound released voice** (found 2026-12-24 from a listening
+      review, fixed on `long-runs`): set to Pass over, it ended 51 of a
+      night's 75 analog voice stops after a median of about 5 s, each
+      after a window had already scored speech, because the pauses
+      between words and the hiss under them score neither. It no longer
+      fires on a stop that has scored speech.
 - [ ] A steady AM signal holding "Until the signal stops" (Live runs,
       2026-12-22).
 - [ ] CTCSS leaking into the audio on the high tones (Open items).

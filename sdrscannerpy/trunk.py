@@ -327,6 +327,30 @@ def log_codes(data):
     return out
 
 
+P25_FRAME = re.compile(rb"Sync: \+P25p1.*?\b(HDU|LDU1|LDU2|TDULC|TDU|TSBK|MPDU|PDU)\b")
+P25_VOICE = (b"HDU", b"LDU1", b"LDU2")
+
+
+def p25_joins(data, in_voice=False):
+    """P25 transmissions starting in a piece of dsd-neo's log, by how they
+    were joined: at the header (HDU first) or late (an LDU first, the
+    header missed). `in_voice` carries a transmission across reads.
+    Returns (header, late, in_voice)."""
+    header = late = 0
+    for line in ANSI.sub(b"", data).splitlines():
+        m = P25_FRAME.search(line)
+        if not m:
+            continue
+        voice = m.group(1) in P25_VOICE
+        if voice and not in_voice:
+            if m.group(1) == b"HDU":
+                header += 1
+            else:
+                late += 1
+        in_voice = voice
+    return header, late, in_voice
+
+
 def call_summary(slot):
     """One active slot of a dsd-neo `call` record, as the page shows it."""
     tg = slot.get("tg_label") or slot.get("tg_text") or ""
@@ -655,6 +679,8 @@ class Digital:
         self._log_at = (os.path.getsize(self.log_path)
                         if self.log_path and os.path.exists(self.log_path) else 0)
         self.access = collections.Counter()
+        self.p25_header = self.p25_late = 0   # this stop's P25 joins (p25_joins)
+        self._p25_in = False
         self.start()
         self.f = f
         self.calls = []
@@ -684,6 +710,9 @@ class Digital:
             # Every synced frame, a DMR repeater's idle ones too: the
             # scanner's sign that the channel is still digital between calls.
             self.sync_n += ANSI.sub(b"", data[:end]).count(b"Sync:")
+            h, l, self._p25_in = p25_joins(data[:end], self._p25_in)
+            self.p25_header += h
+            self.p25_late += l
             found = log_codes(data[:end])
             if found:
                 self._count(found)

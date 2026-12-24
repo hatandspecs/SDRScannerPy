@@ -38,6 +38,7 @@ runs the same logic faster than real time in tests.
 """
 
 import collections
+import contextlib
 import json
 import os
 import queue
@@ -1159,7 +1160,7 @@ def block_psd(x, fs, nfft):
 # figures, and what dsd-neo reported. Import used to drop them all, so
 # Group by channel counted no voice in a re-imported Heard (2026-12-23).
 HEARD_FLOATS = ("stayed", "noise_db", "noise_db_min", "snr_end", "voice", "music",
-                "flatness", "spread", "rms_db")
+                "flatness", "spread", "rms_db", "sweep_s", "admitted_s", "first_voice_s")
 HEARD_STRS = ("band", "top", "sound", "voice_type", "found_by")
 HEARD_JSON = ("classes", "talkgroups", "talkgroup_ids", "checks", "digital", "access", "accesses")
 
@@ -2746,7 +2747,8 @@ class Scanner:
                 print(f"command {name!r} not applied: {why}", flush=True)
                 self.on_log(dict(type="error", text=f"Command {name!r} not applied: {why}"))
         if getattr(self.digital, "late", None):
-            self._late_calls()
+            with self._timed("late calls"):
+                self._late_calls()
         if not self.powered or (self.paused and not self.locked) or not self.windows:
             self._idle_tick()
         else:
@@ -2774,8 +2776,34 @@ class Scanner:
             for f in self.skips:
                 self.skips[f] -= now - last
 
+    @contextlib.contextmanager
+    def _timed(self, name):
+        """Time a piece of the loop's work between radio reads, so a pause
+        that drops audio can say where the time went (audio gaps, 8.5)."""
+        t = time.perf_counter()
+        try:
+            yield
+        finally:
+            sect = getattr(self, "_sect", None)
+            if sect is None:
+                sect = self._sect = collections.defaultdict(float)
+            sect[name] += time.perf_counter() - t
+
+    @staticmethod
+    def _pause_parts(gap, parts):
+        """A pause's parts as text, slowest first, 10 ms or more each; what
+        no part accounts for (other threads, the processing between) last."""
+        done = sum(parts.values())
+        items = sorted(((v, k) for k, v in parts.items() if v >= 0.01), reverse=True)
+        out = [f"{k} {v * 1e3:.0f} ms" for v, k in items]
+        out.append(f"unaccounted {max(0.0, gap - done) * 1e3:.0f} ms")
+        return ", ".join(out)
+
     def _read(self, n):
-        x = self.radio.read(n)
+        with self._timed("radio read"):
+            x = self.radio.read(n)
+        work = getattr(self, "_sect", None) or {}      # this pause's timed parts
+        self._sect = collections.defaultdict(float)
         self.clock += n / self.radio.fs
         # Drops since the last read, whenever they happened. A pause of more
         # than a second between reads is the radio off or held with nothing
@@ -2800,6 +2828,8 @@ class Scanner:
                   f"after the stream resumed; not counted", flush=True)
             drv = que = 0
         elif self.locked:
+            if gap > getattr(self, "_worst_gap", 0.0):
+                self._worst_work = (gap, dict(work))
             self._worst_gap = max(getattr(self, "_worst_gap", 0.0), gap)
         self._ovf_seen, self._read_at = parts, now
         if drv or que:
@@ -2812,9 +2842,12 @@ class Scanner:
                 print(f"radio: {time.strftime('%H:%M:%SZ', time.gmtime())} audio gap on "
                       f"{self.locked['f'] / 1e6:.4f} MHz: "
                       f"{drv} driver overflow(s), {que} queue drop(s); "
-                      f"longest pause between reads {self._worst_gap * 1e3:.0f} ms",
+                      f"longest pause between reads {self._worst_gap * 1e3:.0f} ms"
+                      + (f" ({self._pause_parts(*self._worst_work)})"
+                         if getattr(self, "_worst_work", None) else ""),
                       flush=True)
                 self._worst_gap = 0.0
+                self._worst_work = None
             else:
                 self.ovf_sweep += drv + que
         return x
@@ -2919,10 +2952,13 @@ class Scanner:
                 self.sweeps += 1
                 self.sweep_acc = 0.0
                 self.parity ^= 1
-                if self._update_found() and not self.program_run:
-                    self.chan = self._build_chan()
-                self.activity.save(ACTIVITY_SAVE_S)
-                self.windows = plan_windows(self.chan, self.parity)
+                with self._timed("sweep-end rebuild"):
+                    if self._update_found() and not self.program_run:
+                        self.chan = self._build_chan()
+                with self._timed("activity save"):
+                    self.activity.save(ACTIVITY_SAVE_S)
+                with self._timed("sweep-end rebuild"):
+                    self.windows = plan_windows(self.chan, self.parity)
                 self.pos = None
                 self._seat()
         if best:
@@ -3119,6 +3155,8 @@ class Scanner:
                            tone=None, tone_n=collections.Counter(),
                            want_tone=self._prog_tones(rows), tone_ok=ok,
                            admitted=not check and ok,
+                           # When its audio began to play (time to first audio).
+                           admit_at=self.clock if (not check and ok) else None,
                            pending=[], noisy=False, p25_hits=0,
                            feat=audiofeat.Features() if nfm else None,
                            feat_ok=not feat_check,
@@ -3155,7 +3193,8 @@ class Scanner:
         md = L["band"]["mode"]
         away = np.abs(freqs - L["f"]) > max(2 * DET_HALF_HZ.get(md, 6_250), 12_500)
         self.activity.observe(freqs[away], psd[away], c, self.squelch_db, DC_MASK_HZ, USABLE_HZ)
-        self.activity.save(ACTIVITY_SAVE_S)
+        with self._timed("activity save"):
+            self.activity.save(ACTIVITY_SAVE_S)
         if L.get("watch_c") != (c, ant):
             L["watch_chans"] = [f for f, b in self.chan.items() if b["antenna"] == ant
                                 and DC_MASK_HZ < abs(f - c) <= USABLE_HZ]
@@ -3224,6 +3263,7 @@ class Scanner:
             n = self.digital.voice_n
             if n != L["voice_n"]:
                 L.update(voice_n=n, last_voice=self.clock, voiced=True)
+                L.setdefault("first_voice_at", self.clock)
                 # The protocol the voice came on, for Heard's "voice DMR".
                 for c in self.digital.calls:
                     if c.get("protocol") and not c.get("encrypted"):
@@ -3292,7 +3332,8 @@ class Scanner:
         if self._take_over(L):
             return
         if self.blocks % 4 == 0:
-            self.status()
+            with self._timed("status"):
+                self.status()
         # The sound checks judge what passed the rest: the classifier listens
         # from the start, but its verdict counts only once the stop is
         # admitted (P25, noise squelch, tone filter, static and non-P25
@@ -3348,7 +3389,8 @@ class Scanner:
         a program code; None if none yet."""
         if self.blocks % 4 == 0 and hasattr(self.digital, "read_codes"):
             try:
-                self.digital.read_codes()
+                with self._timed("dsd-neo log read"):
+                    self.digital.read_codes()
             except Exception:
                 pass
         for a in access_codes(getattr(self.digital, "access", None)):
@@ -3413,7 +3455,8 @@ class Scanner:
         L["prog_ok"] = not L.get("prog")
         self.digital.mute = bool(L.get("prog"))
         kw = {"policy": policy} if policy else {}
-        self.digital.begin(L["f"], mode, **kw) if (mode or kw) else self.digital.begin(L["f"])
+        with self._timed("dsd-neo start"):
+            self.digital.begin(L["f"], mode, **kw) if (mode or kw) else self.digital.begin(L["f"])
         L["analog_n"] = 0
         # The stop so far, sent first: dsd-neo reads it faster than real
         # time, so a call's header and first words are not lost.
@@ -3434,7 +3477,8 @@ class Scanner:
         # Taken for analog voice, they played as hash (K3ARL held, 2026-12-24).
         if self.blocks % 2 == 0 and hasattr(self.digital, "read_codes"):
             try:
-                self.digital.read_codes()
+                with self._timed("dsd-neo log read"):
+                    self.digital.read_codes()
             except Exception:
                 pass
         n = getattr(self.digital, "sync_n", 0)
@@ -3459,7 +3503,8 @@ class Scanner:
         self._release("analog voice after digital (mixed channel)")
         self.skips.pop(f, None)                 # the release passed it over; it is in use
         self._lock(f, snr, band)
-        self.locked.update(via="analog after digital", q_ok=True, admitted=True)
+        self.locked.update(via="analog after digital", q_ok=True, admitted=True,
+                           admit_at=self.clock)
         return True
 
     def _retune(self, f):
@@ -3730,6 +3775,7 @@ class Scanner:
         if (not L["admitted"] and L["q_ok"] and L["tone_ok"] and L.get("feat_ok", True)
                 and not L["noisy"]):
             L["admitted"] = True
+            L["admit_at"] = self.clock
             for a in L["pending"]:
                 self.on_audio(a)
             L["pending"] = []
@@ -3738,7 +3784,8 @@ class Scanner:
         L = self.locked
         calls = None
         if L.get("digital"):
-            self.digital.end()
+            with self._timed("dsd-neo end"):
+                self.digital.end()
             if hasattr(self.digital, "recorded"):
                 raw = self.digital.recorded()
                 calls = self._audible_calls(raw)
@@ -3775,6 +3822,15 @@ class Scanner:
                    utc=L["utc"], id=f"{L['utc']}-{L['f']}-{L['hold']}",
                    # Released by the noise or P25 check before it was heard.
                    rejected=not L["admitted"], tone=L.get("tone"), note="")
+        # Time to first audio, in parts (PLAN 8.3): the sweep pass that found
+        # the stop, and from the stop to its audio playing (analog) or to
+        # dsd-neo's first voice (digital).
+        if self.last_sweep_s is not None:
+            log["sweep_s"] = self.last_sweep_s
+        if L.get("admit_at") is not None and not L.get("digital"):
+            log["admitted_s"] = round(L["admit_at"] - L["start"], 2)
+        if L.get("first_voice_at") is not None:
+            log["first_voice_s"] = round(L["first_voice_at"] - L["start"], 2)
         if L.get("noise_dbs"):
             # What the noise squelch measured over the stop (5-10 kHz noise,
             # dB; pure noise ~67.6, voice 33-43, released at 58 or more),
@@ -3806,6 +3862,10 @@ class Scanner:
                      control_mhz=L["cc"] / 1e6 if L["cc"] else None,
                      followed_mhz=L["followed"], voice=L["voiced"],
                      encrypted=L["enc"], clear_calls=L["clear"])
+            # P25 transmissions joined at their header or late (header missed).
+            ph, pl = getattr(self.digital, "p25_header", 0), getattr(self.digital, "p25_late", 0)
+            if ph or pl:
+                d.update(p25_header=ph, p25_late=pl)
             # One line for the Ended column; the parts are in `digital`.
             what = d["protocol"] or "digital, protocol not identified"
             if d["trunked"]:
@@ -3837,14 +3897,17 @@ class Scanner:
             if hasattr(self.digital, "seq"):
                 self._dig_stops[self.digital.seq] = log["id"]
         if self.tap:
-            self.tap.end(L, log)
+            with self._timed("recording close"):
+                self.tap.end(L, log)
         vt = voice_type(log)
         if vt:
             log["voice_type"] = vt
         self.heard.insert(0, log)
-        self._trim_heard()
-        self._save_heard()
-        self.on_log(log)
+        with self._timed("Heard save"):
+            self._trim_heard()
+            self._save_heard()
+        with self._timed("page update"):
+            self.on_log(log)
         self.locked = None
         if not L.get("served") and not L.get("look"):
             self.pos = L["f"]

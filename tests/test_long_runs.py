@@ -133,3 +133,82 @@ def test_check_recordings_reports_the_old_state_folder(tmp_path):
     assert (o["files"], o["bytes"], o["named"]) == (2, 15, 1)
     assert o["heard"] == str(tmp_path / paths.HEARD_FILE)
     assert c.old_state(str(tmp_path / "none"), set())["files"] == 0
+
+
+# -- Time to first audio, audio-gap parts, the scheduled-station check -------
+
+def test_p25_joins_counts_header_and_late_entry_across_reads():
+    import trunk
+    s = (b"10:00:00 Sync: +P25p1 NAC/CC: 625;  HDU\n"
+         b"10:00:00 Sync: +P25p1 NAC/CC: 625;  LDU1\n"
+         b"10:00:01 Sync: +P25p1 NAC/CC: 625;  LDU2\n"
+         b"10:00:01 Sync: +P25p1 NAC/CC: 625;  TDU\n"
+         b"10:00:03 Sync: +P25p1  [NID parity override]NAC/CC: 625;  LDU2 (late entry)\n")
+    assert trunk.p25_joins(s) == (1, 1, True)
+    # The transmission still running at the end of one read is not counted
+    # again when the next read starts with its frames.
+    more = (b"10:00:03 Sync: +P25p1 NAC/CC: 625;  LDU1\n"
+            b"10:00:04 Sync: +P25p1 NAC/CC: 625;  TDU\n"
+            b"10:00:05 Sync: +P25p1 NAC/CC: 625;  \x1b[0mHDU\n")
+    assert trunk.p25_joins(more, True) == (1, 0, True)
+
+
+def test_heard_carries_time_to_first_audio():
+    from scanner import Scanner, SimRadio, lock_events
+    tx = [(146_940_000, "NFM", 1.0, 0.0, 0.0, 0.05)]
+    s = Scanner(SimRadio(tx=tx), enabled={"2m"})
+    logs = [m for m in lock_events(s, 30) if m.get("type") == "log"]
+    assert logs
+    e = logs[0]
+    assert e["admitted_s"] >= 0 and e["admitted_s"] <= e["stayed"]
+    assert "sweep_s" not in logs[0] or logs[0]["sweep_s"] > 0
+    assert any("sweep_s" in m for m in logs)              # once a sweep pass has ended
+
+
+def test_a_digital_stop_records_its_first_voice():
+    import test_scanner
+    from scanner import lock_events
+    s, d = test_scanner.digital_scanner(talk=(1.0, 3.0), hold="until_quiet", hold_s=1.0)
+    logs = [m for m in lock_events(s, 40) if m.get("type") == "log" and m.get("digital")]
+    assert logs, "no digital stop"
+    e = logs[0]
+    assert e["digital"]["voice"] and 0.9 <= e["first_voice_s"] <= 3.0
+    assert "admitted_s" not in e                          # digital audio is dsd-neo's voice
+
+
+def test_an_audio_gap_says_where_the_pause_went(capsys):
+    from scanner import Scanner, SimRadio
+    s = Scanner(SimRadio(tx=[]), enabled={"2m"})
+    s._read_at = 0.0
+    with s._timed("Heard save"):
+        pass
+    s._sect["Heard save"] = 0.40                          # as if it had taken 400 ms
+    assert Scanner._pause_parts(0.65, dict(s._sect)) == "Heard save 400 ms, unaccounted 250 ms"
+    assert Scanner._pause_parts(0.30, {"status": 0.004}) == "unaccounted 296 ms"
+
+
+def test_check_ids_counts_a_schedule_caught_missed_and_what_held_it(tmp_path):
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import check_ids
+    import datetime as dt
+    t0 = dt.datetime(2026, 12, 24, 3, 0, tzinfo=dt.timezone.utc)
+    z = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
+    heard = []
+    # The scanner busy all along: one stop every 50 s somewhere else.
+    for i in range(0, 4 * 3600, 50):
+        heard.append(dict(id=f"x{i}", utc=z(t0 + dt.timedelta(seconds=i)), f=460_000_000,
+                          seconds=40, stayed=45, why="quiet; DMR, trunked"))
+    # An ID every 10 minutes from 03:02; caught at 03:02, 03:12, 03:42 (a fragment), 04:02.
+    for m, secs in ((2, 4), (12, 3), (42, 0.4), (62, 4)):
+        heard.append(dict(id=f"id{m}", utc=z(t0 + dt.timedelta(minutes=m, seconds=3)), f=146_520_000,
+                          seconds=secs, stayed=secs + 1, why="quiet"))
+    (tmp_path / "scanner_heard.json").write_text(json.dumps(heard))
+    E = check_ids.entries(str(tmp_path), [])
+    r = check_ids.check(E, 146_520_000)
+    assert abs(r["period"] - 600) < 1
+    kinds = [d["kind"] for d in r["due"]]
+    assert kinds.count("whole") == 3 and kinds.count("fragment") == 1
+    assert kinds.count("missed") == len(kinds) - 4 and kinds.count("missed") >= 18
+    missed = [d for d in r["due"] if d["kind"] == "missed"]
+    assert all(d["held"] and d["held"][0]["fhz"] == 460_000_000 for d in missed)
+    assert check_ids.main(["--mhz", "146.52", "--data-dir", str(tmp_path)]) == 0

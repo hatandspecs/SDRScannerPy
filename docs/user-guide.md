@@ -487,6 +487,20 @@ with `--also`.
 cd ~/git_repos/SDRScannerPy && python3 tools/check_recordings.py --also ~/sdrscannerpy/scanner-heard-*.json
 ```
 
+**Measuring missed detections.** A station that transmits on a schedule,
+such as a repeater's identifier every so many minutes, is a known count
+of transmissions. `tools/check_ids.py --mhz <MHz>` fits the schedule to
+Heard's stops on that frequency, lists each transmission that was due
+while the scanner ran, and says which were caught, caught as a fragment
+(a stop under a second), or missed, and for each miss what the receiver
+was held on instead. Give `--period` in minutes when it is known; a busy
+channel can confuse the fit. It reads Heard, its archive and `--also`
+files, and changes nothing.
+
+```bash
+cd ~/git_repos/SDRScannerPy && python3 tools/check_ids.py --mhz 146.52 --also ~/sdrscannerpy/scanner-heard-*.json
+```
+
 | File | Folder | Holds | Default |
 |---|---|---|---|
 | `scanner_lockouts.json` | data | The skip list | Clock harmonics on channels, 144.3842 MHz (a steady local carrier) and 144.390 MHz APRS, used until the file exists |
@@ -702,6 +716,16 @@ records, for every digital stop, the mode dsd-neo was started in, how
 long the stop took to reach it (`handed_s`) and how long dsd-neo took to
 sync (`sync_s`).
 
+**Time to first audio.** Every Heard entry records the parts of the wait
+between a signal and hearing it: `sweep_s`, the length of the last full
+sweep pass (how long the sweep takes to come back to a frequency);
+`admitted_s` on an analog stop, seconds from the stop to its audio
+playing, once the checks it was subject to passed; `first_voice_s` on a
+digital stop, seconds from the stop to dsd-neo's first decoded voice; and
+in `digital`, `p25_header` and `p25_late`, how many P25 transmissions the
+stop joined at their header and how many it joined late, the header
+already gone.
+
 The program is saved as `program.json` in the data folder on every edit.
 In the app window opened by the launcher, the Load and Export file
 dialogs (and any other download from the page) open in the data folder
@@ -778,7 +802,9 @@ YAMNet, a general audio-event model, run with TensorFlow Lite through
   0.3 or more names a window speech or music; below that it is other
   sound (tones, sirens, data bursts, synthesizer sounds, hiss). The first
   scored window decides; after that, three windows in a row of one class.
-  Each class fires once a stop. With Music and Other sound set to Pass
+  Each class fires once a stop. Other sound never fires on a stop that
+  has already scored speech: the windows of neither there are the pauses
+  between words and the hiss under them. With Music and Other sound set to Pass
   over, the scanner stays only on speech, which is what the earlier
   "Speech only" setting did; settings saved with that are read that way.
   Typed frequencies are never gated.
