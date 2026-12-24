@@ -86,6 +86,14 @@ dropped on 2026-12-23.
   libexpat and libxcb from the system, as on any desktop; a bare container
   lacks them and fails `--self-test` there. The self-test installs dsd-neo
   into a temporary folder, so it needs network access.
+- **Nothing in the AppImage may depend on its build path.** conda's
+  OpenSSL has `/home/runner/.../usr/ssl/cert.pem` compiled in, which
+  exists only on the build machine, so v0.2.1's dsd-neo download failed
+  on every user's computer (`CERTIFICATE_VERIFY_FAILED`) while CI's
+  self-test, run beside the build folder, passed. `AppRun` sets
+  `SSL_CERT_FILE` (the system bundle, else `usr/ssl/cert.pem`), and the
+  workflow deletes `build/appimage` before the self-test so the next such
+  leak fails CI.
 - **libstdc++:** `AppRun` preloads the system's when it is newer than the
   bundled one, for system modules built with a newer GCC; the dsd-neo
   wrapper drops the preload again.

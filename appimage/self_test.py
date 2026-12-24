@@ -5,9 +5,10 @@ AppImage before publishing.
 
 Checks, in order: the Python packages import; SoapySDR's core loads and
 reports where it looks for drivers; the YAMNet model loads into its
-interpreter; dsd-neo installs from its own release, as --install-desktop
-installs it, into a temporary folder, and runs (this one needs the
-network); the scanner serves its page on simulated stations. Radio drivers
+interpreter; a certificate bundle for HTTPS is found; dsd-neo installs
+from its own release, as --install-desktop installs it, into a temporary
+folder, and runs (this one needs the network); the scanner serves its
+page on simulated stations. Radio drivers
 are reported, not required: a build machine has none. Exits 0 when every
 check passes.
 """
@@ -57,6 +58,17 @@ def yamnet():
     return f"{len(it.get_output_details())} outputs"
 
 
+def certificates():
+    """HTTPS needs a certificate bundle that exists here (AppRun sets
+    SSL_CERT_FILE), not the build machine's path compiled into OpenSSL."""
+    import ssl
+    f = os.environ.get("SSL_CERT_FILE") or ssl.get_default_verify_paths().cafile
+    if not f or not os.path.isfile(f):
+        raise RuntimeError(f"no certificate bundle: {f or 'none set'}")
+    ssl.create_default_context().load_verify_locations(f)
+    return f
+
+
 def dsd_neo():
     import dsd_neo as d
     with tempfile.TemporaryDirectory(prefix="sdrscannerpy-self-test-") as tmp:
@@ -96,7 +108,8 @@ def page():
 
 
 for name, fn in (("Python packages", packages), ("SoapySDR", soapy), ("YAMNet", yamnet),
-                 ("dsd-neo", dsd_neo), ("scanner page (simulator)", page)):
+                 ("certificates", certificates), ("dsd-neo", dsd_neo),
+                 ("scanner page (simulator)", page)):
     check(name, fn)
 print("self-test " + ("FAILED: " + ", ".join(failed) if failed else "passed"))
 sys.exit(1 if failed else 0)

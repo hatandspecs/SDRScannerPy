@@ -39,10 +39,15 @@ jobs:
           MAMBA_ROOT_PREFIX: ${{ runner.temp }}/mamba
         run: tools/build_appimage.sh
 
+      # Without the build folder, as on a user's computer: anything the
+      # AppImage still finds by its build path (v0.2.1's certificates did)
+      # fails here instead of passing.
       - name: Self-test
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"   # no FUSE on the runners
-        run: dist/SDRScannerPy-*.AppImage --self-test
+        run: |
+          rm -rf build/appimage
+          dist/SDRScannerPy-*.AppImage --self-test
 
       - uses: actions/upload-artifact@v7
         with:
