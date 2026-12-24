@@ -51,6 +51,21 @@ for f in /usr/lib64/libstdc++.so.6 /usr/lib/"$ARCH"-linux-gnu/libstdc++.so.6 /us
     fi
 done
 
+# HTTPS (dsd-neo's download): the bundled OpenSSL looks for certificates
+# under the folder the AppImage was built in, which exists only on the
+# build machine. Use the computer's own certificate bundle (Fedora, then
+# Debian and Ubuntu, then others), else the one the AppImage carries. An
+# SSL_CERT_FILE already set is kept.
+if [ -z "${SSL_CERT_FILE:-}" ]; then
+    for f in /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt \
+             /etc/ssl/cert.pem "$HERE/usr/ssl/cert.pem"; do
+        if [ -s "$f" ]; then
+            export SSL_CERT_FILE="$f"
+            break
+        fi
+    done
+fi
+
 # Only the bundled Python's own packages.
 unset PYTHONHOME PYTHONPATH
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
