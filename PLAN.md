@@ -386,8 +386,12 @@ features above.
       (115 ms) do not account for it. Each gap line now names the
       slowest timed parts of the worst pause and the time unaccounted
       (2026-12-24, `long-runs`); the next run should say where it goes.
-- [ ] **Holds that give no voice** (built 2026-12-24 on `hold-policy`,
-      simulator-tested; to judge on the air). From the 2026-12-23/24
+- [x] **Holds that give no voice** (built 2026-12-24 on `hold-policy`;
+      judged on the air 2026-12-24 against `long-runs`, 4 h 20 min each:
+      mean time per stop with no voice 7.13 s to 6.42 s on the same mix
+      of stops, P25 control channels 20.0 s to 14.7 s, NXDN-and-dPMR
+      false syncs 8.9 s to 5.9 s, DMR control-channel visits 101 to 9 per
+      hour; missed analog voice the same in both arms by ear). From the 2026-12-23/24
       overnight run: the P25 control-channel grace cut from 30 s to 10 s
       (8 of 11 grants came in the first 10 s), DMR control channels with
       no voice passed over for 30 minutes (3 short calls in 1,034 stops),
@@ -419,6 +423,54 @@ features above.
       (dsd-neo restarts per stop, so before the new one opens the log and
       before the stop's offset) and 10 MB for `server.log` at launch, one
       `.1` copy each. A single stop lasting hours still grows past it.
+
+- [ ] **Memory and disk over a run.** No run has sampled memory. Every
+      10 minutes, append the server's and dsd-neo's resident memory,
+      each data folder's size and the stop count to the run record, so
+      growth can be read per hour and per stop.
+- [ ] **A cap on recordings.** Logs are bounded; recordings are not
+      (17 to 27 MB per hour on 2026-12-24, 614 MB in a day). A limit by
+      total size or age, oldest first, with Heard's entries keeping their
+      labels.
+- [ ] **Rotation under way.** The dsd-neo log has only been seen rotating
+      at startup. A test with a 10 MB limit would rotate several times an
+      hour and show whether reading access codes back survives it.
+- [ ] **Missed digital voice.** Listening cannot find it (a digital stop's
+      recording is the undecoded signal). Count, from dsd-neo's log, stops
+      that synced voice frames but decoded none, per kind of stop.
+
+#### 8.5a Holds that learn within a session (from 2026-12-24)
+
+Fixed rules cut the time on stops with no voice; a fixed skip list would
+cut more (on 2026-12-24, 11 digital frequencies that never gave voice in
+20 hours took a quarter of the remaining no-voice time). These rules learn
+the same thing during a session, so they work in a place with no list.
+Ordered by expected payoff.
+
+- [ ] **Doubling skips for digital frequencies that never give voice.** A
+      synced digital stop with no voice is passed over a flat 60 s
+      (`DIGITAL_IDLE_SKIP_S`); only noise rejects double. Double it per
+      no-voice stop in a row on the same frequency, up to 30 minutes,
+      reset by voice.
+- [ ] **A control channel whose grants lead only to encryption is passed
+      over for a while.** After several followed grants in a row that
+      were all encrypted, or several visits with no clear call, pass over
+      that control channel for 30 minutes, then look again. On
+      2026-12-24 one P25 system gave copyable calls in the afternoon
+      (14 of 15 trunked calls copyable, median 17.5 s) and almost only
+      encrypted grants in the evening (1 clear call in 138 visits), so a
+      learned rule keeps the first and drops the second.
+- [ ] **Talkgroups learned as encrypted.** A talkgroup encrypted several
+      times and never clear is not followed for the rest of the session,
+      and its grants count as no call so the control-channel hold can
+      end. A program's talkgroup skip mutes a talkgroup but does not end
+      the hold.
+- [ ] **P25 control-channel backoff.** Only 12 to 14% of control-channel
+      visits led to a followed grant, at 15 to 20 s a visit. Double the
+      pass-over after each visit with no grant, reset by a grant.
+- [ ] **Run both orders at the same hours** before judging a hold rule by
+      voice found: the 2026-12-24 comparison ran the new rules only in
+      the evening, when voice traffic is higher.
 
 #### 8.6 Easier to set up and support
 
