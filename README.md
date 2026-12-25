@@ -175,6 +175,10 @@ Implemented is not the same as shown on the air. As of 2026-12-24:
 | Access codes in Heard | On air (2026-12-23): every P25 (22) and DMR (49) stop dsd-neo identified got its code, nearly all from dsd-neo's log. NXDN RAN not yet seen |
 | Program matching on tones, access codes and talkgroups (format version 2) | Tones on air (2026-12-23): 24 priority stops passed over as *not in the program* when the pick's tone was absent. Access codes and talkgroups simulator-tested against a stand-in dsd-neo, and the editor checked in a browser; not yet run on the air |
 | A pick's known digital mode | On air, both radios (2026-12-22): the stop reaches dsd-neo at once instead of after about 0.55 s of checks; dsd-neo's own sync time is unchanged (median 0.8 to 0.9 s either way). On a DMR repeater marked mixed, the return to analog fired on idle frames after each call; fixed 2026-12-24 by waiting for dsd-neo's syncs to stop, simulator-tested since. The return on a System Fusion repeater is simulator-tested only |
+| Holds on stops that give no voice (shorter P25 grace, DMR control channel and false-sync skips, encrypted calls move on) | On air (2026-12-24): two 4 h 20 min runs, old rules then new. Mean time on a stop that gave no voice fell from 7.1 s to 4.5 s, or 6.4 s with the same mix of stop types; visits to DMR control channels fell from 101 to 9 an hour; missed analog voice, checked by ear, was the same low rate under both. The runs were at different hours |
+| Log rotation (dsd-neo past 100 MB, server past 10 MB) | Unit-tested. On air, it has only rotated at startup; no log has passed 100 MB during a run yet |
+| Other sound no longer ends a stop that has scored speech | On air (2026-12-24): all 156 analog voice stops labeled by ear were copyable |
+| Time to first audio in Heard (`admitted_s`, `first_voice_s`) | On air (2026-12-24): recorded on every stop of both runs |
 
 Planned: replaying the last transmission, a CHIRP CSV bridge for
 programs, testing the radios built in but not yet tried, and the
