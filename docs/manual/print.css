@@ -1,0 +1,139 @@
+/* SDRScannerPy operator's manual: half-letter (5.5 x 8.5 in), for binding.
+   Inner margins are wider than outer ones so text clears the binding. */
+
+@page {
+  size: 5.5in 8.5in;
+  margin: 0.55in 0.5in 0.65in 0.5in;
+}
+@page :right {
+  margin-left: 0.75in;
+  margin-right: 0.5in;
+  @bottom-right { content: counter(page); font: 8pt "Liberation Sans", sans-serif; color: #555; }
+}
+@page :left {
+  margin-left: 0.5in;
+  margin-right: 0.75in;
+  @bottom-left { content: counter(page); font: 8pt "Liberation Sans", sans-serif; color: #555; }
+}
+@page :first {
+  @bottom-right { content: none; }
+}
+@page back {
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
+@page blank {
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
+
+html { font-size: 9.5pt; }
+body {
+  font-family: "Noto Serif", "Liberation Serif", serif;
+  line-height: 1.38;
+  color: #111;
+  margin: 0;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  hyphens: auto;
+}
+p { margin: 0 0 0.55em; text-align: left; orphans: 3; widows: 3; }
+
+h1, h2, h3 {
+  font-family: "Liberation Sans", sans-serif;
+  break-after: avoid;
+  page-break-after: avoid;
+  line-height: 1.2;
+}
+h1 {
+  break-before: right;
+  font-size: 17pt;
+  margin: 0.6in 0 0.25in;
+  padding-bottom: 0.08in;
+  border-bottom: 1.5pt solid #1d4e89;
+  color: #1d4e89;
+}
+h2 { font-size: 11.5pt; margin: 1.1em 0 0.4em; color: #1d4e89; }
+h3 { font-size: 10pt; margin: 0.9em 0 0.3em; }
+
+ul, ol { margin: 0 0 0.6em; padding-left: 1.3em; }
+li { margin-bottom: 0.25em; }
+code { font-family: "Liberation Mono", monospace; font-size: 0.88em; }
+strong { font-weight: 700; }
+
+blockquote {
+  margin: 0.6em 0;
+  padding: 0.4em 0.7em;
+  border-left: 3pt solid #1d4e89;
+  background: #eef3f9;
+  break-inside: avoid;
+}
+blockquote p:last-child { margin-bottom: 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.4em 0 0.7em;
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 7.8pt;
+  line-height: 1.3;
+  break-inside: avoid;
+}
+th, td {
+  text-align: left;
+  vertical-align: top;
+  padding: 3pt 4pt;
+  border-bottom: 0.5pt solid #bbb;
+}
+th { background: #1d4e89; color: #fff; font-weight: 700; }
+tr:nth-child(even) td { background: #f3f5f8; }
+
+/* Cover */
+.cover {
+  height: 7.2in;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  break-after: page;
+}
+.cover p { margin: 0; font-family: "Liberation Sans", sans-serif; }
+.cover-title { font-size: 30pt; font-weight: 700; color: #1d4e89; }
+.cover-sub { font-size: 16pt; margin-top: 0.08in !important; }
+.cover-line {
+  font-size: 10pt; color: #444; margin-top: 0.3in !important;
+  padding-top: 0.15in; border-top: 1.5pt solid #1d4e89;
+}
+.cover-version { font-size: 9pt; color: #444; margin-top: 2.2in !important; }
+
+/* Front matter and contents */
+.frontmatter { break-before: right; break-after: page; }
+.fm-head, .toc-head {
+  font-family: "Liberation Sans", sans-serif;
+  font-weight: 700; font-size: 12pt; color: #1d4e89;
+  margin: 0.4em 0 0.5em;
+}
+.toc { break-before: right; }
+.toc ol { list-style: none; padding: 0; margin: 0; }
+.toc li { display: flex; margin: 0.18em 0; font-size: 9pt; }
+.toc li.ch { font-weight: 700; margin-top: 0.55em; font-family: "Liberation Sans", sans-serif; }
+.toc li.sec { padding-left: 1.2em; }
+.toc .t { flex: 0 1 auto; }
+.toc .dots { flex: 1 1 auto; border-bottom: 0.6pt dotted #888; margin: 0 0.3em 0.28em; }
+.toc .n { flex: 0 0 auto; }
+
+/* Blank forms */
+.forms h1 { break-before: page; margin-top: 0.1in; }
+table.form { break-inside: avoid; margin-bottom: 0.25in; font-size: 8pt; }
+table.form td { height: 0.3in; border: 0.6pt solid #888; background: #fff !important; }
+table.form th { border: 0.6pt solid #888; }
+table.form td { height: 0.35in; }
+table.form tr.tall td { height: 1.7in; }
+table.form tr.taller td { height: 3.1in; }
+table.channels td { height: 0.28in; }
+.w-date { width: 22%; } .w-time { width: 28%; }
+.w-mhz { width: 20%; } .w-code { width: 20%; } .w-dec { width: 22%; }
+
+/* Back page */
+.quickref { page: back; }
+.quickref h1 { break-before: page; margin-top: 0.1in; }
+.blank { page: blank; break-before: page; height: 1px; }

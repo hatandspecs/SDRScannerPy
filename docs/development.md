@@ -104,6 +104,8 @@ app sweep 0.8 s (1.34 s before). The first sweep of a run is slower,
 | `sdrscannerpy/dsd_neo.py` | dsd-neo's version and checksum pins; installs it for the AppImage (`--install-desktop`, `--install-dsd-neo`) into `~/.local/share/sdrscannerpy/dsd-neo/`, and finds the one the scanner runs |
 | `tools/collect_conda_licenses.py` | Copies each conda package's license files into the AppImage, with an index |
 | `tools/build_appimage.sh` | Builds `dist/SDRScannerPy-<arch>.AppImage` from a clone (micromamba or conda, curl) |
+| `docs/manual/` | The operator's manual for print: `manual.md` (the source) and `print.css`, half letter for binding; `tools/build_manual.py` builds `sdrscannerpy-manual.pdf` and a saddle-stitch `sdrscannerpy-manual-booklet.pdf` there, which git ignores |
+| `tools/build_manual.py` | Builds both manual PDFs with Chrome or Chromium and poppler's `pdftotext`; needs the Python packages `markdown` and `pypdf` |
 | `appimage/` | What only the AppImage uses: its environment (SoapySDR's core, no driver modules), `AppRun`, the desktop entry and `self_test.py` (`--self-test`) |
 | `.github/workflows/appimage.yml` | Builds and self-tests the AppImage for x86_64 and aarch64; on a `v*` tag, publishes both to a GitHub Release with `SHA256SUMS` |
 | `docs/` | This guide, the user guide, how it works, the radios, the program format and its JSON Schema, and the screenshot |

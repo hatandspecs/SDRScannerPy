@@ -10,3 +10,6 @@ sdrscannerpy/bin/
 notes/
 build/
 dist/
+
+# Built manual PDFs (tools/build_manual.py); only the source is kept
+docs/manual/*.pdf
