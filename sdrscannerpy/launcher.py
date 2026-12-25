@@ -198,6 +198,8 @@ def main(argv=None):
         print(f"{APP}: a scanner is already running on port {opt.port}; opening a window on it")
     else:
         # A terminal sees the server's output; a desktop launch logs it.
+        if not sys.stdout.isatty():
+            paths.rotate(os.path.join(STATE, "server.log"), 10 << 20)
         out = None if sys.stdout.isatty() else open(os.path.join(STATE, "server.log"), "a")
         server = subprocess.Popen(
             [sys.executable, os.path.join(HERE, "scanner_server.py"), "--source", opt.source,

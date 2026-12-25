@@ -97,6 +97,8 @@ app sweep 0.8 s (1.34 s before). The first sweep of a run is slower,
 | `tools/fetch_yamnet.sh` | Downloads the YAMNet model and class map |
 | `tools/radio_probe.py` | Receive-only measurement of a radio for its profile (`--radio <id>`): drops, retune settle, usable width, center spike, gain steps, steady carriers; see `docs/radios.md` |
 | `tools/gain_check.py` | Receive-only measurement: AGC against fixed IF gain for the sweep (not yet run) |
+| `tools/check_recordings.py` | Checks Heard against the recordings: missing files, recordings no entry names, decoded calls no entry lists, and what the old state folder still holds; changes nothing |
+| `tools/check_ids.py` | Missed detections against a station on a schedule (a repeater's identifier): fits the period from Heard, counts each due transmission caught, caught as a fragment or missed, and what held the receiver at each miss; changes nothing |
 | `tools/review_recordings.py` | Listening review of the recordings: a local page with a player, a "what it sounds like" menu and a notes box per recording, saved as typed (below) |
 | `tools/fetch_dsd_neo.sh` | Downloads dsd-neo into a clone and checks its SHA-256, both pinned in `sdrscannerpy/dsd_neo.py` |
 | `sdrscannerpy/dsd_neo.py` | dsd-neo's version and checksum pins; installs it for the AppImage (`--install-desktop`, `--install-dsd-neo`) into `~/.local/share/sdrscannerpy/dsd-neo/`, and finds the one the scanner runs |

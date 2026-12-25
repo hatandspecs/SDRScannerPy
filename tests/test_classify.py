@@ -60,6 +60,31 @@ def test_other_sound_is_neither_speech_nor_music(tmp_path):
     assert logs and logs[0]["why"].startswith("other check: neither speech nor music"), logs
 
 
+class Scripted:
+    """Stands in for YAMNet: one scripted result per window, the last repeated."""
+    def __init__(self, results):
+        self.results, self.i = list(results), 0
+
+    def scores(self, x16):
+        r = self.results[min(self.i, len(self.results) - 1)]
+        self.i += 1
+        return r
+
+
+def test_other_sound_never_releases_a_stop_that_scored_speech(tmp_path):
+    # A voice stop's pauses and hiss score neither speech nor music; once a
+    # window has scored speech, those windows do not release it.
+    voice_then_hiss = [(0.8, 0.0, "Speech")] * 2 + [(0.1, 0.0, "White noise")] * 40
+    s, _ = scanner_with(Scripted(voice_then_hiss), tmp_path, fire=["other"])
+    logs = lock_events(s, 20)
+    assert logs and all(not m["why"].startswith("other check") for m in logs), logs
+    assert logs[0]["why"] == "time up"                          # held to the timed hold
+    # Hiss alone from the start still goes.
+    s, _ = scanner_with(Scripted([(0.1, 0.0, "White noise")]), tmp_path, fire=["other"])
+    logs = lock_events(s, 4)
+    assert logs and logs[0]["why"].startswith("other check:"), logs
+
+
 def test_sound_checks_wait_for_the_checks_before_them(tmp_path):
     # The classifier hears the stop from the start, but Other sound acts only
     # once the stop is admitted: a program pick that wants a tone the

@@ -174,7 +174,7 @@ def test_a_control_channel_is_held_long_enough_for_a_call():
     s.command("digital", on=True)
     s.command("check", name="trunk", action="play")       # follow, not the trunk check's pass
     s.command("hold", mode="until_quiet")
-    lock_events(s, 20)
+    lock_events(s, 6)
     assert s.locked and s.locked.get("digital")           # 3 s grace would be long gone
     logs = lock_events(s, DIGITAL_CC_GRACE_S + 8)
     assert logs and "trunked" in logs[0]["why"]

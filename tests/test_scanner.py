@@ -10,7 +10,7 @@ import numpy as np
 
 from bands import BANDS, BY_ID, band_channels, channel_map
 from demod import AUDIO_RATE, ChannelDemod
-from scanner import (DC_MASK_HZ, LOCK_FS, LOCK_OFFSET_HZ, USABLE_HZ, Scanner, SimRadio,
+from scanner import (DIGITAL_CC_GRACE_S, DC_MASK_HZ, LOCK_FS, LOCK_OFFSET_HZ, USABLE_HZ, Scanner, SimRadio,
                      lock_events, plan_windows)
 
 
@@ -1251,10 +1251,12 @@ def test_encrypted_digital_says_so_and_names_the_control_channel():
     s, d = digital_scanner(talk=(0.5, 4.0), hold="until_quiet", encrypted=True,
                            system=dict(protocol="P25p1", cc_freq_hz=154_000_000))
     s.command("check", name="trunk", action="play")   # follow its calls
-    logs = lock_events(s, 40)          # a control channel with no voice: the 30 s grace
+    logs = lock_events(s, 40)
     dg = logs[0]["digital"]
     assert dg["encrypted"] and not dg["voice"] and dg["trunked"] and dg["control_mhz"] == 154.0
-    assert logs[0]["why"] == "quiet; P25p1, trunked, encrypted: not decoded"
+    # Moved on as soon as the call was known encrypted (hold-policy, 2026-12-24).
+    assert logs[0]["why"] == "encrypted, not decoded: moved on; P25p1, trunked, encrypted: not decoded"
+    assert logs[0]["stayed"] < 2.0
 
 
 CC = dict(protocol="P25p1", cc_freq_hz=154_000_000)
@@ -1292,12 +1294,12 @@ def test_trunk_check_lets_a_call_finish_and_follows_when_set_to():
     s, d = digital_scanner(talk=(0.0, 0.0), hold="until_quiet", system=CC)
     s.command("check", name="trunk", action="play")
     logs = lock_events(s, 40)
-    assert logs[0]["why"].startswith("quiet;") and logs[0]["seconds"] > 25   # the 30 s grace
+    assert logs[0]["why"].startswith("quiet;") and logs[0]["seconds"] >= DIGITAL_CC_GRACE_S
     assert "trunked control channel" in logs[0].get("checks", [])
     s, d = digital_scanner(talk=(0.0, 0.0), hold="until_quiet", system=CC)
     s.command("check", name="trunk", on=False)
     logs = lock_events(s, 40)
-    assert logs[0]["seconds"] > 25 and not logs[0].get("checks")
+    assert logs[0]["seconds"] >= DIGITAL_CC_GRACE_S and not logs[0].get("checks")
 
 
 def test_trunk_check_leaves_a_frequency_tuned_by_hand_alone():

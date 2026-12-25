@@ -462,14 +462,44 @@ changes the default the page starts from.
 The **state folder**, `~/.local/state/sdrscannerpy/` (or
 `$XDG_STATE_HOME/sdrscannerpy/`; `--state-dir` puts it elsewhere), holds
 the settings, which name the data folder, plus `server.log`, `dsd-neo.log`
-and the desktop window's browser profile.
+and the desktop window's browser profile. The two logs are kept to size:
+`dsd-neo.log` past 100 MB and `server.log` past 10 MB are moved to
+`dsd-neo.log.1` and `server.log.1`, replacing older copies, when dsd-neo
+next starts for a stop and when the scanner next starts. A night's
+decoding fits in one file.
 
 Before 2026-12-22 everything was kept in the state folder. The first start
 after the update copies Heard, the skip list, the program and the activity
 map from there into the data folder, if the data folder holds none of
 them, and leaves the originals in place. Old recordings stay where they
 were and still play from Heard, which keeps each one's full path; new ones
-go to `audio_recordings/`.
+go to `audio_recordings/`. `tools/check_recordings.py` (below) reports
+how much is left there and whether anything in Heard still names it.
+
+**Checking Heard against the recordings.** `tools/check_recordings.py`
+reads Heard, its archive and the recordings folder and reports recordings
+Heard names that are missing, recordings no Heard entry names, and decoded
+calls dsd-neo saved that no entry lists. It changes nothing. Heard saved
+with Export before a Clear still names its recordings: pass those files
+with `--also`.
+
+```bash
+cd ~/git_repos/SDRScannerPy && python3 tools/check_recordings.py --also ~/sdrscannerpy/scanner-heard-*.json
+```
+
+**Measuring missed detections.** A station that transmits on a schedule,
+such as a repeater's identifier every so many minutes, is a known count
+of transmissions. `tools/check_ids.py --mhz <MHz>` fits the schedule to
+Heard's stops on that frequency, lists each transmission that was due
+while the scanner ran, and says which were caught, caught as a fragment
+(a stop under a second), or missed, and for each miss what the receiver
+was held on instead. Give `--period` in minutes when it is known; a busy
+channel can confuse the fit. It reads Heard, its archive and `--also`
+files, and changes nothing.
+
+```bash
+cd ~/git_repos/SDRScannerPy && python3 tools/check_ids.py --mhz 146.52 --also ~/sdrscannerpy/scanner-heard-*.json
+```
 
 | File | Folder | Holds | Default |
 |---|---|---|---|
@@ -479,6 +509,7 @@ go to `audio_recordings/`.
 | `scanner_heard.json` | data | The Heard list, with notes: the newest 5,000 stops | Empty |
 | `activity_map.npz` | data | The activity map: for every 2.5 kHz of spectrum the sweep has seen, how often it was busy, its strongest level and when it was last heard. Read with `tools/activity_report.py` | Absent until the first sweep; saved every minute and at power off |
 | `scanner_heard_archive.jsonl` | data | Every older stop, moved here when Heard passes 5,000 rather than dropped: one JSON entry per line, oldest first, the same fields as Heard. A long run loses no observation | Absent until Heard first fills |
+| `scanner_runs.jsonl` | data | One line per press of Play: the time (UTC), the version, the radio by model and the settings, so each run's conditions are on record beside its Heard. No serial number and no folder paths | Absent until the first Play |
 
 | `audio_recordings/` | data | Recordings of held audio, with `index.csv`, and decoded digital calls in `digital/` | Created when first needed |
 
@@ -685,6 +716,16 @@ records, for every digital stop, the mode dsd-neo was started in, how
 long the stop took to reach it (`handed_s`) and how long dsd-neo took to
 sync (`sync_s`).
 
+**Time to first audio.** Every Heard entry records the parts of the wait
+between a signal and hearing it: `sweep_s`, the length of the last full
+sweep pass (how long the sweep takes to come back to a frequency);
+`admitted_s` on an analog stop, seconds from the stop to its audio
+playing, once the checks it was subject to passed; `first_voice_s` on a
+digital stop, seconds from the stop to dsd-neo's first decoded voice; and
+in `digital`, `p25_header` and `p25_late`, how many P25 transmissions the
+stop joined at their header and how many it joined late, the header
+already gone.
+
 The program is saved as `program.json` in the data folder on every edit.
 In the app window opened by the launcher, the Load and Export file
 dialogs (and any other download from the page) open in the data folder
@@ -761,7 +802,9 @@ YAMNet, a general audio-event model, run with TensorFlow Lite through
   0.3 or more names a window speech or music; below that it is other
   sound (tones, sirens, data bursts, synthesizer sounds, hiss). The first
   scored window decides; after that, three windows in a row of one class.
-  Each class fires once a stop. With Music and Other sound set to Pass
+  Each class fires once a stop. Other sound never fires on a stop that
+  has already scored speech: the windows of neither there are the pauses
+  between words and the hiss under them. With Music and Other sound set to Pass
   over, the scanner stays only on speech, which is what the earlier
   "Speech only" setting did; settings saved with that are read that way.
   Typed frequencies are never gated.
@@ -832,11 +875,11 @@ The hold rules stay in charge. A digital channel counts as active while
 decoded voice is arriving or dsd-neo reports a call in progress, and for
 its first 3 s while dsd-neo locks on.
 Once dsd-neo names a P25 control channel and no voice has come, that
-grace is 30 s, long enough for a call to be granted and followed; after
-it a control channel with no call in progress counts as quiet. DMR
-control channels keep the 3 s grace: in two hours on 2026-12-21 dsd-neo
-decoded no call grant from four of them, and 30 s each visit cost 69
-minutes.
+grace is 10 s, long enough for most grants: overnight on 2026-12-23/24,
+8 of the 11 stops that saw a voice grant saw it within 10 s. After it a
+control channel with no call in progress counts as quiet. DMR control
+channels keep the 3 s grace: in two hours on 2026-12-21 dsd-neo decoded
+no call grant from four of them, and 30 s each visit cost 69 minutes.
 
 | When a signal is found | A digital stop |
 |---|---|
@@ -846,7 +889,26 @@ minutes.
 
 On leaving, the channel is passed over like a timed hold's, so the
 others get a look; one that gave no voice at all is passed over for a
-minute.
+minute. Two kinds of stop that overnight runs showed give no voice are
+left longer:
+
+- **A DMR control channel with no voice** is passed over for 30 minutes.
+  DMR grant following does not decode grants yet, and four such channels
+  took 145 minutes in 1,034 stops overnight for three short calls.
+- **A stop whose only digital syncs are NXDN and dPMR together**, with no
+  voice after 4 s, is released as a likely false sync and passed over for
+  10 minutes. In 501 such stops overnight none carried voice. NXDN or
+  dPMR alone, or either beside P25 or DMR, is held as usual.
+
+Neither applies to a frequency tuned by hand, a program or priority pick,
+a seek, or a stop held with Hold.
+
+**An encrypted call moves the stop on at once.** When every call dsd-neo
+reports in progress is encrypted and nothing clear has played on the
+stop, the scanner moves on as soon as it knows, since nothing on it can be
+heard. Heard still records the stop as encrypted, with its system and
+talkgroup. A stop that has already played clear voice stays through an
+encrypted call; a frequency tuned by hand, a seek and Hold stay too.
 
 The scanner keeps the radio. dsd-neo receives the channel's FM
 discriminator over TCP and asks for retunes over the rigctl protocol, on

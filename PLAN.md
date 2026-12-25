@@ -263,10 +263,16 @@ Confidence in what exists before more features
 6. [ ] Classifier review against recordings, every run.
 7. [ ] Recording and Heard-history integrity: every recording named by a
        Heard entry exists, and every call file is linked.
+       `tools/check_recordings.py` (2026-12-24) reports both. First run,
+       with tonight's exports: none missing, 363 recordings unnamed (from
+       a Heard cleared without export), 37 decoded calls unlinked, all
+       talkgroup 0, probably the calls too short to keep; to confirm.
 8. [x] Consistency across the documentation, including the README status
        table (reviewed 2026-12-22; repeat after each large change).
 9. [ ] Known-good configurations and reproducible test conditions saved
-       with each run.
+       with each run. Each Play now appends its version, radio and
+       settings to `scanner_runs.jsonl` (2026-12-24); still to do: name a
+       run's configuration as known good.
 
 ### Phase 8: capability roadmap (drawn up 2026-12-23)
 
@@ -300,7 +306,14 @@ follows calls, and a ranked candidate queue between them.
       needs its own process; measure before deciding.
 - [ ] **Estimate before building**: replay Heard logs, with their start
       times and durations, through a model of one and two receivers and
-      count what each would have caught.
+      count what each would have caught. First estimate, from the
+      2026-12-23/24 overnight run: one receiver was held on a stop 82% of
+      the time and free in time for 35% of 2 s transmissions; a listener
+      held only by voice stops would be free for 93%. Releasing the
+      trunked control channels alone, on one receiver, gives up to 76%.
+      A scheduled repeater identifier measured the same thing directly:
+      9 of 22 caught whole, every miss during a hold that gave no voice
+      (`tools/check_ids.py`). To repeat on more nights before building.
 
 #### 8.2 A raw-signal path for simulcast
 
@@ -330,7 +343,10 @@ Extends "Before a public release", items 4 and 5.
 - [ ] DMR trunk following that decodes grants and voice.
 - [ ] P25 Phase 2 voice on the air.
 - [ ] **Published figures** for each: calls caught, calls missed, and
-      time to first audio.
+      time to first audio. Heard records the parts since 2026-12-24
+      (`sweep_s`, `admitted_s`, `first_voice_s`, P25 header or late
+      entry); the scanner joined 59% of P25 transmissions late on the night
+      before they were added, counted from dsd-neo's log.
 
 #### 8.4 Scanner features users expect
 
@@ -350,7 +366,10 @@ In this order. Each is a feature to have, beside discovery.
 6. [ ] **CHIRP CSV import and export**, for picks (Phase 6).
 
 - [ ] **Optional name import.** The operator's own channel and talkgroup
-      names, loaded from a file, label what is heard. Observation stays
+      names, loaded from a file, label what is heard. The same import can
+      name DMR callers: every DMR call already carries the caller's radio
+      ID, and amateur IDs map to callsigns through the public RadioID
+      list, loaded from the operator's own copy. Observation stays
       the source of what is scanned (Decisions, "Identity"); names only
       annotate it.
 
@@ -359,12 +378,99 @@ In this order. Each is a feature to have, beside discovery.
 Each is already an open item; listed here so they are done alongside the
 features above.
 
-- [ ] Audio gaps under load (Live runs, 2026-12-22).
+- [ ] Audio gaps under load (Live runs, 2026-12-22). On 2026-12-23/24
+      the gaps changed after a restart: none for 2 h 15 min, then fewer
+      per hour but about six times longer (median longest pause 669 ms
+      against 100 ms), nearly all queue drops, mostly on short
+      noise-squelch stops. Saving Heard (40 ms) and the activity map
+      (115 ms) do not account for it. Each gap line now names the
+      slowest timed parts of the worst pause and the time unaccounted
+      (2026-12-24, `long-runs`); the next run should say where it goes.
+- [x] **Holds that give no voice** (built 2026-12-24 on `hold-policy`;
+      judged on the air 2026-12-24 against `long-runs`, 4 h 20 min each:
+      mean time per stop with no voice 7.13 s to 6.42 s on the same mix
+      of stops, P25 control channels 20.0 s to 14.7 s, NXDN-and-dPMR
+      false syncs 8.9 s to 5.9 s, DMR control-channel visits 101 to 9 per
+      hour; missed analog voice the same in both arms by ear). From the 2026-12-23/24
+      overnight run: the P25 control-channel grace cut from 30 s to 10 s
+      (8 of 11 grants came in the first 10 s), DMR control channels with
+      no voice passed over for 30 minutes (3 short calls in 1,034 stops),
+      and NXDN with dPMR alone, no voice by 4 s, released as a likely
+      false sync (none of 501 such stops carried voice). Judge by the
+      share of a scheduled repeater ID caught (9 of 22 before) and by
+      followed P25 calls with voice (7 before). Also: a stop whose calls
+      are all encrypted, with nothing clear played, moves on at once (21
+      such stops held 9 to 68 s each that night).
+- [x] **Other sound released voice** (found 2026-12-24 from a listening
+      review, fixed on `long-runs`): set to Pass over, it ended 51 of a
+      night's 75 analog voice stops after a median of about 5 s, each
+      after a window had already scored speech, because the pauses
+      between words and the hiss under them score neither. It no longer
+      fires on a stop that has scored speech.
 - [ ] A steady AM signal holding "Until the signal stops" (Live runs,
       2026-12-22).
 - [ ] CTCSS leaking into the audio on the high tones (Open items).
 - [ ] Recovery from a real radio fault ("Before a public release", 1).
 - [ ] **A week-long unattended run**, after the overnight runs.
+- [x] **Bounded logs** (found and built 2026-12-24, simulator-tested): `dsd-neo.log` in the state
+      folder reached 150 MB in two days and grows for as long as the
+      decoder runs, since dsd-neo writes to it directly and is started
+      once per session. `server.log` is appended to on every start and
+      never trimmed. Both need a size limit with one kept older copy.
+      dsd-neo's log is also read back for access codes (`trunk.py`, from
+      the offset where the stop began), so rotating it must keep that
+      reading correct. Built: `paths.rotate` at 100 MB in `Digital.begin`
+      (dsd-neo restarts per stop, so before the new one opens the log and
+      before the stop's offset) and 10 MB for `server.log` at launch, one
+      `.1` copy each. A single stop lasting hours still grows past it.
+
+- [ ] **Memory and disk over a run.** No run has sampled memory. Every
+      10 minutes, append the server's and dsd-neo's resident memory,
+      each data folder's size and the stop count to the run record, so
+      growth can be read per hour and per stop.
+- [ ] **A cap on recordings.** Logs are bounded; recordings are not
+      (17 to 27 MB per hour on 2026-12-24, 614 MB in a day). A limit by
+      total size or age, oldest first, with Heard's entries keeping their
+      labels.
+- [ ] **Rotation under way.** The dsd-neo log has only been seen rotating
+      at startup. A test with a 10 MB limit would rotate several times an
+      hour and show whether reading access codes back survives it.
+- [ ] **Missed digital voice.** Listening cannot find it (a digital stop's
+      recording is the undecoded signal). Count, from dsd-neo's log, stops
+      that synced voice frames but decoded none, per kind of stop.
+
+#### 8.5a Holds that learn within a session (from 2026-12-24)
+
+Fixed rules cut the time on stops with no voice; a fixed skip list would
+cut more (on 2026-12-24, 11 digital frequencies that never gave voice in
+20 hours took a quarter of the remaining no-voice time). These rules learn
+the same thing during a session, so they work in a place with no list.
+Ordered by expected payoff.
+
+- [ ] **Doubling skips for digital frequencies that never give voice.** A
+      synced digital stop with no voice is passed over a flat 60 s
+      (`DIGITAL_IDLE_SKIP_S`); only noise rejects double. Double it per
+      no-voice stop in a row on the same frequency, up to 30 minutes,
+      reset by voice.
+- [ ] **A control channel whose grants lead only to encryption is passed
+      over for a while.** After several followed grants in a row that
+      were all encrypted, or several visits with no clear call, pass over
+      that control channel for 30 minutes, then look again. On
+      2026-12-24 one P25 system gave copyable calls in the afternoon
+      (14 of 15 trunked calls copyable, median 17.5 s) and almost only
+      encrypted grants in the evening (1 clear call in 138 visits), so a
+      learned rule keeps the first and drops the second.
+- [ ] **Talkgroups learned as encrypted.** A talkgroup encrypted several
+      times and never clear is not followed for the rest of the session,
+      and its grants count as no call so the control-channel hold can
+      end. A program's talkgroup skip mutes a talkgroup but does not end
+      the hold.
+- [ ] **P25 control-channel backoff.** Only 12 to 14% of control-channel
+      visits led to a followed grant, at 15 to 20 s a visit. Double the
+      pass-over after each visit with no grant, reset by a grant.
+- [ ] **Run both orders at the same hours** before judging a hold rule by
+      voice found: the 2026-12-24 comparison ran the new rules only in
+      the evening, when voice traffic is higher.
 
 #### 8.6 Easier to set up and support
 
@@ -1424,9 +1530,14 @@ each would have caught.
 - [ ] **Voice released as noise**: one full-quieting analog voice stop
       failed the noise squelch overnight and, with no digital sync, was
       released. Check its noise reading against the threshold.
-- [ ] **Voice mode from the call's system name** when dsd-neo's call
+- [x] **Voice mode from the call's system name** when dsd-neo's call
       record lacks a protocol, so Heard says "voice P25" rather than
-      "voice digital" (51 of 63 digital-voice stops overnight).
+      "voice digital" (51 of 63 digital-voice stops overnight). Built
+      2026-12-24 (`scanner.voice_protocols`): the protocol is read from
+      the calls' system names (`P25_...`, `DMR_...`). Without it the label
+      fell back to every protocol synced on the stop, false syncs
+      included ("voice P25, dPMR"); on 2026-12-24's Heard it names 55 of
+      58 such stops. New stops only; saved entries keep their labels.
 - [ ] **Receiver time on control channels**: tonight 62% of the run went
       to trunked control channels that gave no voice. **Built 2026-12-22,
       simulator-tested: the trunked control channel check** (under the Decoder in the

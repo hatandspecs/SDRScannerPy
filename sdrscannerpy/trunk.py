@@ -37,6 +37,7 @@ import time
 import numpy as np
 
 import dsd_neo
+import paths
 from demod import AUDIO_RATE
 from resample import Resampler
 
@@ -324,6 +325,30 @@ def log_codes(data):
                             "source": "log"})
                 break
     return out
+
+
+P25_FRAME = re.compile(rb"Sync: \+P25p1.*?\b(HDU|LDU1|LDU2|TDULC|TDU|TSBK|MPDU|PDU)\b")
+P25_VOICE = (b"HDU", b"LDU1", b"LDU2")
+
+
+def p25_joins(data, in_voice=False):
+    """P25 transmissions starting in a piece of dsd-neo's log, by how they
+    were joined: at the header (HDU first) or late (an LDU first, the
+    header missed). `in_voice` carries a transmission across reads.
+    Returns (header, late, in_voice)."""
+    header = late = 0
+    for line in ANSI.sub(b"", data).splitlines():
+        m = P25_FRAME.search(line)
+        if not m:
+            continue
+        voice = m.group(1) in P25_VOICE
+        if voice and not in_voice:
+            if m.group(1) == b"HDU":
+                header += 1
+            else:
+                late += 1
+        in_voice = voice
+    return header, late, in_voice
 
 
 def call_summary(slot):
@@ -646,9 +671,16 @@ class Digital:
         if path:
             os.makedirs(self.rec_dir, exist_ok=True)
             self._journal_at = os.path.getsize(path) if os.path.exists(path) else 0
+        # dsd-neo starts afresh for every stop and the old one has ended,
+        # so this is where its log can be cut down to size: before the new
+        # one opens it, and before this stop's starting offset is taken.
+        if self.log_path:
+            paths.rotate(self.log_path)
         self._log_at = (os.path.getsize(self.log_path)
                         if self.log_path and os.path.exists(self.log_path) else 0)
         self.access = collections.Counter()
+        self.p25_header = self.p25_late = 0   # this stop's P25 joins (p25_joins)
+        self._p25_in = False
         self.start()
         self.f = f
         self.calls = []
@@ -678,6 +710,9 @@ class Digital:
             # Every synced frame, a DMR repeater's idle ones too: the
             # scanner's sign that the channel is still digital between calls.
             self.sync_n += ANSI.sub(b"", data[:end]).count(b"Sync:")
+            h, l, self._p25_in = p25_joins(data[:end], self._p25_in)
+            self.p25_header += h
+            self.p25_late += l
             found = log_codes(data[:end])
             if found:
                 self._count(found)

@@ -200,6 +200,12 @@ class Experiment:
             return None
         if c not in self.fire or c in self.fired:
             return None
+        if c == "other" and "speech" in sounds:
+            # A stop that has scored speech is a voice stop: the windows
+            # that score neither are its pauses and the hiss under it. On
+            # 2026-12-23/24 Other sound released 51 of 75 analog voice stops
+            # this way, every one after a window of speech at 0.5 or more.
+            return None
         self.fired.add(c)
         return c, f"{SOUND_WORDS[c]} ({frames[-1][2]})"
 
