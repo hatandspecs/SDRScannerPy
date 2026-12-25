@@ -765,7 +765,7 @@ code: levels, scores, timings. `notes/` is gitignored for scratch notes.
   lines matter, start it detached:
   `setsid python sdrscannerpy/launcher.py </dev/null >/dev/null 2>&1 &`.
 - **The workstation runs the release AppImage, not this clone**
-  (since 2026-12-24, v0.2.2): `~/.local/bin/sdrscannerpy` execs
+  (v0.3.0 since 2026-12-24): `~/.local/bin/sdrscannerpy` execs
   `~/Applications/SDRScannerPy-x86_64.AppImage`, and dsd-neo is the one
   `--install-desktop` put in `~/.local/share/sdrscannerpy/dsd-neo/`. Code
   on a branch reaches the air only through the clone's launcher
